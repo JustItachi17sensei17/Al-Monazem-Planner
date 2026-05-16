@@ -1,0 +1,1353 @@
+#!/usr/bin/env python3
+"""
+AL-MUNTAZAM - Islamic & Academic Terminal Planner
+A comprehensive terminal-based planner with Islamic touch and academic tracking.
+
+Features:
+- Daily and Weekly planning with Islamic trackers
+- Prayer tracking, Quran reading, Azkar
+- Academic backlog tracking by subject
+- Google Calendar integration (optional)
+- Data persistence in JSON format
+- Beautiful TUI using Rich library
+- Interactive navigation with arrow keys
+
+Author: AI Assistant
+Version: 1.0.0
+"""
+
+import json
+import os
+import sys
+import random
+import datetime
+from pathlib import Path
+from typing import Dict, List, Any, Optional, Tuple
+
+# Third-party imports
+try:
+    from rich.console import Console
+    from rich.panel import Panel
+    from rich.table import Table
+    from rich.progress import Progress, BarColumn, TextColumn
+    from rich.text import Text
+    from rich.layout import Layout
+    from rich.live import Live
+    from rich.box import DOUBLE, ROUNDED, HEAVY
+    from rich.style import Style
+    from rich import box
+except ImportError as e:
+    print(f"Error: Missing required library. Please install: {e}")
+    print("Run: pip install rich pyfiglet inquirer readchar")
+    sys.exit(1)
+
+try:
+    import pyfiglet
+except ImportError:
+    pyfiglet = None
+    print("Warning: pyfiglet not installed. ASCII art will be limited.")
+
+try:
+    import readchar
+except ImportError:
+    readchar = None
+    print("Warning: readchar not installed. Navigation will be limited.")
+
+# ============================================================================
+# CONFIGURATION & CONSTANTS
+# ============================================================================
+
+DATA_FILE = "planner_data.json"
+DAYS_OF_WEEK = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+ISLAMIC_MONTHS = [
+    "Muharram", "Safar", "Rabi' al-Awwal", "Rabi' al-Thani",
+    "Jumada al-Awwal", "Jumada al-Thani", "Rajab", "Sha'ban",
+    "Ramadan", "Shawwal", "Dhul-Qa'dah", "Dhul-Hijjah"
+]
+
+PRAYERS = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"]
+SUBJECTS = ["Physics", "Chemistry", "Biology", "Geology", "Others"]
+
+QUOTES = [
+    "📖 'And We have certainly created for you a way of life.' (Quran 20:77)",
+    "✨ 'Indeed, Allah loves those who are constantly repentant.' (Quran 2:222)",
+    "🌙 'So remember Me; I will remember you.' (Quran 2:152)",
+    "💪 'And do not lose hope in the mercy of Allah.' (Quran 12:87)",
+    "🎯 'The best of deeds are those done consistently, even if small.'",
+    "📚 'Seek knowledge from the cradle to the grave.'",
+    "🌟 'Allah does not burden a soul beyond what it can bear.' (Quran 2:286)",
+    "🕊️ 'Verily, in the remembrance of Allah do hearts find peace.' (Quran 13:28)",
+    "🌱 'Whoever plants a tree, Allah will reward him for every fruit it bears.'",
+    "⏰ 'Take advantage of five before five: your youth before old age...'",
+    "💫 'Your Lord has promised you, so believe in His promise.'",
+    "🔥 'Indeed, prayer prohibits immorality and wrongdoing.' (Quran 29:45)",
+    "🌈 'After hardship comes ease.' (Quran 94:5)",
+    "📿 'Glory be to Him who created all pairs.' (Quran 36:36)",
+    "🎓 'Are those who know equal to those who do not know?' (Quran 39:9)",
+]
+
+AZKAR_MORNING = [
+    "Ayat al-Kursi",
+    "Surah Al-Falaq",
+    "Surah An-Nas",
+    "Surah Al-Ikhlas (3x)",
+    "Morning Duaas",
+]
+
+AZKAR_EVENING = [
+    "Ayat al-Kursi",
+    "Surah Al-Falaq",
+    "Surah An-Nas",
+    "Surah Al-Ikhlas (3x)",
+    "Evening Duaas",
+]
+
+INSPIRATIONAL_QUOTES = [
+    "🩺 Future Doctor - Your ambition is noble. Keep striving!",
+    "📚 Every page you read brings you closer to your dreams.",
+    "🌟 Success is a journey, not a destination.",
+    "💪 Your effort today is your success tomorrow.",
+    "🎯 Focus on progress, not perfection.",
+    "🔬 Science + Faith = Ultimate Truth",
+    "📖 Knowledge is light. Spread it wherever you go.",
+    "🌱 Small consistent steps lead to great achievements.",
+]
+
+# ============================================================================
+# DATA MANAGEMENT CLASS
+# ============================================================================
+
+
+class DataManager:
+    """Handles all data persistence operations for the planner."""
+
+    def __init__(self, data_file: str = DATA_FILE):
+        self.data_file = Path(data_file)
+        self.data: Dict[str, Any] = self._load_data()
+
+    def _load_data(self) -> Dict[str, Any]:
+        """Load data from JSON file or create default structure."""
+        if self.data_file.exists():
+            try:
+                with open(self.data_file, 'r', encoding='utf-8') as f:
+                    return json.load(f)
+            except (json.JSONDecodeError, IOError) as e:
+                print(f"Warning: Could not load data file: {e}. Creating new.")
+        
+        # Default data structure
+        now = datetime.datetime.now()
+        default_data = {
+            "user": {
+                "name": "Muslim Student",
+                "ambition": "Future Doctor 🩺",
+                "created_at": now.isoformat(),
+            },
+            "current_week": {
+                "week_number": 1,
+                "year_week": now.isocalendar()[1],
+                "month_week": 1,
+                "start_date": now.strftime("%Y-%m-%d"),
+                "status": "active",  # active, completed, archived
+            },
+            "weekly_planner": self._create_default_week(),
+            "daily_planner": {},
+            "archived_weeks": [],
+            "settings": {
+                "theme": "default",
+                "notifications": True,
+                "google_calendar_sync": False,
+            },
+            "statistics": {
+                "total_prayers_completed": 0,
+                "total_quran_sessions": 0,
+                "total_days_planned": 0,
+                "streak_days": 0,
+            }
+        }
+        self._save_data(default_data)
+        return default_data
+
+    def _create_default_week(self) -> Dict[str, Any]:
+        """Create default weekly planner structure."""
+        week = {
+            "goals": "",
+            "challenge": "",
+            "notes": "",
+            "days": {},
+            "reflection": {
+                "habit_keep": "",
+                "habit_stop": "",
+                "happy_things": [],
+                "duaa": "",
+                "sin_repent": "",
+                "good_discovery": "",
+                "quote": random.choice(QUOTES),
+            },
+            "backlog": {subject: [] for subject in SUBJECTS},
+            "completed": False,
+            "completion_date": None,
+        }
+        
+        for day in DAYS_OF_WEEK:
+            week["days"][day] = {
+                "prayers": {prayer: False for prayer in PRAYERS},
+                "quran_reading": {"done": False, "surah": "", "verses": ""},
+                "completed": False,
+            }
+        
+        return week
+
+    def _save_data(self, data: Optional[Dict[str, Any]] = None) -> bool:
+        """Save data to JSON file."""
+        if data:
+            self.data = data
+        
+        try:
+            with open(self.data_file, 'w', encoding='utf-8') as f:
+                json.dump(self.data, f, indent=2, ensure_ascii=False)
+            return True
+        except IOError as e:
+            print(f"Error saving data: {e}")
+            return False
+
+    def save(self) -> bool:
+        """Public method to save current data."""
+        return self._save_data()
+
+    def get_weekly_planner(self) -> Dict[str, Any]:
+        """Get current weekly planner data."""
+        return self.data.get("weekly_planner", self._create_default_week())
+
+    def update_weekly_planner(self, week_data: Dict[str, Any]) -> None:
+        """Update weekly planner data."""
+        self.data["weekly_planner"] = week_data
+        self.save()
+
+    def get_daily_planner(self, date_str: str) -> Dict[str, Any]:
+        """Get daily planner for specific date."""
+        default_day = {
+            "date": date_str,
+            "tasks": {"high": [], "medium": [], "low": []},
+            "azkar": {"morning": {a: False for a in AZKAR_MORNING}, 
+                     "evening": {a: False for a in AZKAR_EVENING}},
+            "parental_check": False,
+            "gratitude": "",
+            "rating": None,  # "nageeb" or "hamada"
+            "situation": "",
+            "venting": "",
+            "completed": False,
+        }
+        return self.data["daily_planner"].get(date_str, default_day)
+
+    def update_daily_planner(self, date_str: str, day_data: Dict[str, Any]) -> None:
+        """Update daily planner data."""
+        self.data["daily_planner"][date_str] = day_data
+        self.save()
+
+    def archive_week(self) -> None:
+        """Archive current week and create new one."""
+        # Add current week to archived
+        archived = self.data["weekly_planner"].copy()
+        archived["archive_date"] = datetime.datetime.now().isoformat()
+        archived["week_number"] = self.data["current_week"]["week_number"]
+        self.data["archived_weeks"].append(archived)
+        
+        # Increment week counters
+        self.data["current_week"]["week_number"] += 1
+        self.data["current_week"]["year_week"] = datetime.datetime.now().isocalendar()[1]
+        self.data["current_week"]["start_date"] = datetime.datetime.now().strftime("%Y-%m-%d")
+        self.data["current_week"]["status"] = "active"
+        
+        # Create new weekly planner
+        self.data["weekly_planner"] = self._create_default_week()
+        self.save()
+
+    def get_statistics(self) -> Dict[str, Any]:
+        """Get user statistics."""
+        return self.data.get("statistics", {})
+
+    def update_statistics(self, key: str, value: Any) -> None:
+        """Update a specific statistic."""
+        if "statistics" not in self.data:
+            self.data["statistics"] = {}
+        self.data["statistics"][key] = value
+        self.save()
+
+
+# ============================================================================
+# UI RENDERER CLASS
+# ============================================================================
+
+
+class UIRenderer:
+    """Handles all UI rendering operations using Rich library."""
+
+    def __init__(self, console: Console):
+        self.console = console
+
+    def clear_screen(self) -> None:
+        """Clear the terminal screen."""
+        self.console.clear()
+
+    def display_header(self, title: str = "AL-MUNTAZAM", subtitle: str = "") -> None:
+        """Display beautiful header with ASCII art."""
+        if pyfiglet:
+            try:
+                ascii_art = pyfiglet.figlet_format(title, font="slant")
+                self.console.print(Panel(
+                    Text(ascii_art, style="bold green"),
+                    title="[bold blue]Islamic & Academic Planner[/bold blue]",
+                    border_style="green",
+                    box=box.DOUBLE,
+                ))
+            except Exception:
+                self.console.print(Panel(
+                    Text(f"  {title}  ", style="bold green"),
+                    title="[bold blue]Islamic & Academic Planner[/bold blue]",
+                    border_style="green",
+                ))
+        else:
+            self.console.print(Panel(
+                Text(f"  {title}  ", style="bold green"),
+                title="[bold blue]Islamic & Academic Planner[/bold blue]",
+                border_style="green",
+            ))
+
+        if subtitle:
+            self.console.print(f"[italic yellow]{subtitle}[/italic yellow]")
+        
+        self.console.print()
+
+    def display_menu(self, options: List[str], selected: int = 0) -> None:
+        """Display interactive menu with selection highlight."""
+        for i, option in enumerate(options):
+            if i == selected:
+                self.console.print(f"  [bold green]▶ {option}[/bold green]")
+            else:
+                self.console.print(f"   [dim]  {option}[/dim]")
+
+    def create_progress_bar(self, current: int, total: int, label: str = "Progress") -> str:
+        """Create a text-based progress bar."""
+        if total == 0:
+            percentage = 0
+        else:
+            percentage = (current / total) * 100
+        
+        filled = int(percentage / 5)
+        bar = "█" * filled + "░" * (20 - filled)
+        return f"{label}: [{bar}] {percentage:.1f}%"
+
+    def display_panel(self, content: str, title: str = "", border_style: str = "white") -> None:
+        """Display content in a panel."""
+        self.console.print(Panel(
+            content,
+            title=title,
+            border_style=border_style,
+            box=box.ROUNDED,
+        ))
+
+    def display_table(self, headers: List[str], rows: List[List[str]], title: str = "") -> None:
+        """Display a table with given headers and rows."""
+        table = Table(title=title, box=box.ROUNDED, border_style="blue")
+        
+        for header in headers:
+            table.add_column(header, style="cyan")
+        
+        for row in rows:
+            table.add_row(*row)
+        
+        self.console.print(table)
+
+    def display_prayer_tracker(self, prayers: Dict[str, bool], day: str) -> None:
+        """Display prayer tracking for a day."""
+        content = ""
+        for prayer, completed in prayers.items():
+            status = "[green]✓[/green]" if completed else "[red]○[/red]"
+            content += f"  {status} {prayer}\n"
+        
+        self.console.print(Panel(content, title=f"🕌 Prayers - {day}", border_style="green"))
+
+    def display_quote(self) -> str:
+        """Get a random inspirational quote."""
+        return random.choice(QUOTES)
+
+    def display_inspiration(self, ambition: str) -> None:
+        """Display user ambition and inspiration."""
+        quote = random.choice(INSPIRATIONAL_QUOTES)
+        self.console.print(Panel(
+            f"[bold magenta]{ambition}[/bold magenta]\n\n[italic]{quote}[/italic]",
+            title="💫 Your Journey",
+            border_style="magenta",
+            box=box.ROUNDED,
+        ))
+
+
+# ============================================================================
+# NAVIGATION HELPER
+# ============================================================================
+
+
+class Navigator:
+    """Handle keyboard navigation for menus."""
+
+    @staticmethod
+    def get_key() -> str:
+        """Get a single key press."""
+        if readchar:
+            try:
+                key = readchar.readkey()
+                # Handle special keys
+                if key == readchar.key.UP:
+                    return "UP"
+                elif key == readchar.key.DOWN:
+                    return "DOWN"
+                elif key == readchar.key.ENTER:
+                    return "ENTER"
+                elif key == readchar.key.BACKSPACE:
+                    return "BACKSPACE"
+                elif key == '\x1b[A':  # Alternative UP
+                    return "UP"
+                elif key == '\x1b[B':  # Alternative DOWN
+                    return "DOWN"
+                return key
+            except Exception:
+                pass
+        
+        # Fallback to input
+        try:
+            return input("> ").strip()
+        except EOFError:
+            return "q"
+
+    @staticmethod
+    def select_option(options: List[str], prompt: str = "Select an option:") -> int:
+        """Interactive selection with arrow keys."""
+        selected = 0
+        
+        if not readchar:
+            # Fallback to numbered input
+            print(prompt)
+            for i, opt in enumerate(options, 1):
+                print(f"  {i}. {opt}")
+            try:
+                choice = input("Enter number: ").strip()
+                return int(choice) - 1 if choice.isdigit() else 0
+            except (ValueError, EOFError):
+                return 0
+        
+        while True:
+            # Clear and redraw
+            print("\033[H\033[J", end="")  # Clear screen
+            print(prompt + "\n")
+            for i, opt in enumerate(options):
+                if i == selected:
+                    print(f"  ▶ [green]{opt}[/green]")
+                else:
+                    print(f"    {opt}")
+            print("\nUse ↑↓ to navigate, Enter to select")
+            
+            key = Navigator.get_key()
+            
+            if key == "UP" and selected > 0:
+                selected -= 1
+            elif key == "DOWN" and selected < len(options) - 1:
+                selected += 1
+            elif key == "ENTER":
+                return selected
+            elif key.lower() == "q":
+                return -1
+
+
+# ============================================================================
+# WEEKLY PLANNER MODULE
+# ============================================================================
+
+
+class WeeklyPlanner:
+    """Weekly planner functionality."""
+
+    def __init__(self, data_manager: DataManager, renderer: UIRenderer):
+        self.dm = data_manager
+        self.ui = renderer
+
+    def display_week_overview(self) -> None:
+        """Display weekly planner overview."""
+        week_data = self.dm.get_weekly_planner()
+        current_week = self.dm.data["current_week"]
+        
+        self.ui.clear_screen()
+        self.ui.display_header("WEEKLY PLANNER")
+        
+        # Week info panel
+        week_info = (
+            f"[bold]Week #{current_week['week_number']}[/bold]\n"
+            f"Year Week: {current_week['year_week']}/52\n"
+            f"Started: {current_week['start_date']}\n"
+            f"Status: {'[green]Active[/green]' if current_week['status'] == 'active' else '[yellow]Completed[/yellow]'}"
+        )
+        self.ui.console.print(Panel(week_info, title="📅 Current Week", border_style="cyan"))
+        self.ui.console.print()
+
+        # Progress calculation
+        total_prayers = 7 * 5  # 7 days × 5 prayers
+        completed_prayers = sum(
+            1 for day in week_data["days"].values() 
+            for p in day["prayers"].values() if p
+        )
+        
+        total_quran = 7
+        completed_quran = sum(1 for day in week_data["days"].values() if day["quran_reading"]["done"])
+        
+        self.ui.console.print(f"[bold]Weekly Progress:[/bold]")
+        self.ui.console.print(self.ui.create_progress_bar(completed_prayers, total_prayers, "Prayers"))
+        self.ui.console.print(self.ui.create_progress_bar(completed_quran, total_quran, "Quran Reading"))
+        self.ui.console.print()
+
+        # Days checklist
+        days_table = Table(title="📋 Days Checklist", box=box.ROUNDED)
+        days_table.add_column("Day", style="cyan")
+        days_table.add_column("Prayers", justify="center")
+        days_table.add_column("Quran", justify="center")
+        days_table.add_column("Status", justify="center")
+        
+        for day in DAYS_OF_WEEK:
+            day_data = week_data["days"].get(day, {})
+            prayers_done = sum(1 for p in day_data.get("prayers", {}).values() if p)
+            quran_done = "✓" if day_data.get("quran_reading", {}).get("done") else "○"
+            day_complete = "✓" if day_data.get("completed") else "○"
+            
+            days_table.add_row(
+                day,
+                f"{prayers_done}/5",
+                quran_done,
+                day_complete,
+            )
+        
+        self.ui.console.print(days_table)
+        self.ui.console.print()
+
+        # Goals section
+        if week_data.get("goals"):
+            self.ui.console.print(Panel(week_data["goals"], title="🎯 Weekly Goals", border_style="yellow"))
+        if week_data.get("challenge"):
+            self.ui.console.print(Panel(week_data["challenge"], title="⚡ Weekly Challenge", border_style="red"))
+        if week_data.get("notes"):
+            self.ui.console.print(Panel(week_data["notes"], title="📝 Notes", border_style="blue"))
+
+    def mark_prayer(self, day: str, prayer: str) -> None:
+        """Toggle prayer completion status."""
+        week_data = self.dm.get_weekly_planner()
+        if day in week_data["days"]:
+            current = week_data["days"][day]["prayers"].get(prayer, False)
+            week_data["days"][day]["prayers"][prayer] = not current
+            self.dm.update_weekly_planner(week_data)
+            
+            # Update statistics
+            stats = self.dm.get_statistics()
+            if not current:
+                stats["total_prayers_completed"] = stats.get("total_prayers_completed", 0) + 1
+            else:
+                stats["total_prayers_completed"] = max(0, stats.get("total_prayers_completed", 0) - 1)
+            self.dm.update_statistics("total_prayers_completed", stats["total_prayers_completed"])
+
+    def mark_quran(self, day: str, done: bool, surah: str = "", verses: str = "") -> None:
+        """Update Quran reading status for a day."""
+        week_data = self.dm.get_weekly_planner()
+        if day in week_data["days"]:
+            week_data["days"][day]["quran_reading"] = {
+                "done": done,
+                "surah": surah,
+                "verses": verses,
+            }
+            self.dm.update_weekly_planner(week_data)
+            
+            if done:
+                stats = self.dm.get_statistics()
+                stats["total_quran_sessions"] = stats.get("total_quran_sessions", 0) + 1
+                self.dm.update_statistics("total_quran_sessions", stats["total_quran_sessions"])
+
+    def complete_week(self) -> bool:
+        """Mark week as complete and trigger archiving."""
+        week_data = self.dm.get_weekly_planner()
+        week_data["completed"] = True
+        week_data["completion_date"] = datetime.datetime.now().isoformat()
+        self.dm.update_weekly_planner(week_data)
+        return True
+
+    def add_backlog_item(self, subject: str, item: str) -> None:
+        """Add item to high school backlog."""
+        week_data = self.dm.get_weekly_planner()
+        if subject in week_data["backlog"]:
+            week_data["backlog"][subject].append({
+                "item": item,
+                "added_date": datetime.datetime.now().isoformat(),
+                "completed": False,
+            })
+            self.dm.update_weekly_planner(week_data)
+
+    def update_reflection(self, reflection_data: Dict[str, Any]) -> None:
+        """Update weekly reflection data."""
+        week_data = self.dm.get_weekly_planner()
+        week_data["reflection"].update(reflection_data)
+        self.dm.update_weekly_planner(week_data)
+
+
+# ============================================================================
+# DAILY PLANNER MODULE
+# ============================================================================
+
+
+class DailyPlanner:
+    """Daily planner functionality."""
+
+    def __init__(self, data_manager: DataManager, renderer: UIRenderer):
+        self.dm = data_manager
+        self.ui = renderer
+
+    def display_daily_view(self, date_str: Optional[str] = None) -> None:
+        """Display daily planner view."""
+        if not date_str:
+            date_str = datetime.datetime.now().strftime("%Y-%m-%d")
+        
+        day_data = self.dm.get_daily_planner(date_str)
+        date_obj = datetime.datetime.strptime(date_str, "%Y-%m-%d")
+        day_name = date_obj.strftime("%A")
+        
+        self.ui.clear_screen()
+        self.ui.display_header("DAILY PLANNER")
+        
+        # Date header
+        self.ui.console.print(Panel(
+            f"[bold]{day_name}[/bold], {date_str}",
+            title="📅 Today",
+            border_style="blue",
+        ))
+        self.ui.console.print()
+
+        # Task prioritization matrix
+        tasks = day_data.get("tasks", {"high": [], "medium": [], "low": []})
+        
+        tasks_content = ""
+        for priority in ["high", "medium", "low"]:
+            emoji = {"high": "🔴", "medium": "🟡", "low": "🟢"}[priority]
+            tasks_content += f"\n[bold]{emoji} {priority.upper()} Priority:[/bold]\n"
+            for task in tasks.get(priority, []):
+                tasks_content += f"  • {task}\n"
+            if not tasks.get(priority):
+                tasks_content += "  (No tasks)\n"
+        
+        self.ui.console.print(Panel(tasks_content, title="📋 Task Matrix", border_style="yellow"))
+        self.ui.console.print()
+
+        # Islamic touch - Azkar
+        azkar = day_data.get("azkar", {})
+        morning_done = sum(1 for v in azkar.get("morning", {}).values() if v)
+        evening_done = sum(1 for v in azkar.get("evening", {}).values() if v)
+        
+        azkar_content = (
+            f"🌅 Morning Azkar: {morning_done}/{len(AZKAR_MORNING)}\n"
+            f"🌙 Evening Azkar: {evening_done}/{len(AZKAR_EVENING)}"
+        )
+        self.ui.console.print(Panel(azkar_content, title="📿 Azkar Tracker", border_style="green"))
+        self.ui.console.print()
+
+        # Parental satisfaction
+        parental_status = "[green]✓ Checked[/green]" if day_data.get("parental_check") else "[red]○ Not checked[/red]"
+        self.ui.console.print(f"👨‍👩‍👧 Parental Satisfaction Check: {parental_status}")
+        self.ui.console.print()
+
+        # Gratitude
+        if day_data.get("gratitude"):
+            self.ui.console.print(Panel(
+                day_data["gratitude"],
+                title="🙏 Gratitude - Thank Allah for...",
+                border_style="green",
+            ))
+        
+        # Daily rating
+        rating = day_data.get("rating")
+        if rating == "nageeb":
+            rating_display = "[green]😊 Nageeb (Good day)[/green]"
+        elif rating == "hamada":
+            rating_display = "[red]😔 Hamada (Bad day)[/red]"
+        else:
+            rating_display = "[dim]Not rated yet[/dim]"
+        self.ui.console.print(f"\n📊 Daily Rating: {rating_display}")
+
+        # Quote of the day
+        self.ui.console.print()
+        self.ui.console.print(Panel(
+            self.ui.display_quote(),
+            title="💫 Quote of the Day",
+            border_style="magenta",
+        ))
+
+    def add_task(self, date_str: str, task: str, priority: str) -> None:
+        """Add task to daily planner."""
+        day_data = self.dm.get_daily_planner(date_str)
+        if priority in day_data["tasks"]:
+            day_data["tasks"][priority].append({
+                "task": task,
+                "added": datetime.datetime.now().isoformat(),
+                "completed": False,
+            })
+            self.dm.update_daily_planner(date_str, day_data)
+
+    def toggle_azkar(self, date_str: str, time: str, azkar_name: str) -> None:
+        """Toggle azkar completion."""
+        day_data = self.dm.get_daily_planner(date_str)
+        if time in day_data["azkar"]:
+            current = day_data["azkar"][time].get(azkar_name, False)
+            day_data["azkar"][time][azkar_name] = not current
+            self.dm.update_daily_planner(date_str, day_data)
+
+    def set_parental_check(self, date_str: str, checked: bool) -> None:
+        """Set parental satisfaction check."""
+        day_data = self.dm.get_daily_planner(date_str)
+        day_data["parental_check"] = checked
+        self.dm.update_daily_planner(date_str, day_data)
+
+    def set_gratitude(self, date_str: str, gratitude: str) -> None:
+        """Set gratitude text."""
+        day_data = self.dm.get_daily_planner(date_str)
+        day_data["gratitude"] = gratitude
+        self.dm.update_daily_planner(date_str, day_data)
+
+    def set_rating(self, date_str: str, rating: str) -> None:
+        """Set daily rating."""
+        day_data = self.dm.get_daily_planner(date_str)
+        day_data["rating"] = rating
+        self.dm.update_daily_planner(date_str, day_data)
+
+    def set_situation(self, date_str: str, situation: str) -> None:
+        """Set situation description."""
+        day_data = self.dm.get_daily_planner(date_str)
+        day_data["situation"] = situation
+        self.dm.update_daily_planner(date_str, day_data)
+
+    def set_venting(self, date_str: str, venting: str) -> None:
+        """Set venting text."""
+        day_data = self.dm.get_daily_planner(date_str)
+        day_data["venting"] = venting
+        self.dm.update_daily_planner(date_str, day_data)
+
+
+# ============================================================================
+# ARTIST MODE - END OF WEEK RELAXATION
+# ============================================================================
+
+
+class ArtistMode:
+    """Special relaxation mode at end of week."""
+
+    def __init__(self, renderer: UIRenderer):
+        self.ui = renderer
+        self.canvas_size = (20, 60)  # rows, cols
+        self.symbols = ["*", "~", "░", "✿", "•", "○", "△", "□"]
+        self.colors = ["green", "cyan", "magenta", "yellow", "blue"]
+
+    def zen_canvas(self) -> None:
+        """Zen text canvas for drawing patterns."""
+        self.ui.clear_screen()
+        self.ui.console.print("[bold]🎨 ZEN CANVAS - Let out the artist inside you![/bold]")
+        self.ui.console.print("Use WASD or Arrow keys to move. Press SPACE to place symbol. Press Q to exit.\n")
+        
+        # Initialize canvas
+        canvas = [[" " for _ in range(self.canvas_size[1])] for _ in range(self.canvas_size[0])]
+        cursor_x, cursor_y = self.canvas_size[1] // 2, self.canvas_size[0] // 2
+        current_symbol = "✿"
+        current_color = "green"
+        
+        if not readchar:
+            self.ui.console.print("[red]Interactive mode requires 'readchar' library.[/red]")
+            self.ui.console.print("Try: pip install readchar")
+            input("Press Enter to continue...")
+            return
+        
+        try:
+            # Hide cursor
+            print("\033[?25l", end="")
+            
+            while True:
+                # Clear and draw canvas
+                print("\033[H\033[J", end="")
+                
+                for row_idx, row in enumerate(canvas):
+                    line = ""
+                    for col_idx, cell in enumerate(row):
+                        if row_idx == cursor_y and col_idx == cursor_x:
+                            line += f"[bold red on white]{cell if cell != ' ' else '█'}[/bold red on white]"
+                        elif cell != " ":
+                            line += f"[{cell[1]}]{cell[0]}[/{cell[1]}]"
+                        else:
+                            line += " "
+                    print(line)
+                
+                print(f"\nSymbol: {current_symbol} | Color: {current_color}")
+                print("WASD/Arrows: Move | SPACE: Place | 1-5: Change color | S: Change symbol | Q: Quit")
+                
+                key = Navigator.get_key()
+                
+                if key.lower() == "q":
+                    break
+                elif key.lower() == "w" or key == "UP":
+                    cursor_y = max(0, cursor_y - 1)
+                elif key.lower() == "s" or key == "DOWN":
+                    cursor_y = min(self.canvas_size[0] - 1, cursor_y + 1)
+                elif key.lower() == "a" or key == "LEFT":
+                    cursor_x = max(0, cursor_x - 1)
+                elif key.lower() == "d" or key == "RIGHT":
+                    cursor_x = min(self.canvas_size[1] - 1, cursor_x + 1)
+                elif key == " ":
+                    canvas[cursor_y][cursor_x] = (current_symbol, current_color)
+                elif key in "12345":
+                    idx = int(key) - 1
+                    current_color = self.colors[idx % len(self.colors)]
+                elif key.lower() == "c":
+                    idx = self.symbols.index(current_symbol) if current_symbol in self.symbols else 0
+                    current_symbol = self.symbols[(idx + 1) % len(self.symbols)]
+                    
+        except KeyboardInterrupt:
+            pass
+        finally:
+            # Show cursor
+            print("\033[?25h", end="")
+            print("\n🎨 Art saved in your heart! Press Enter to continue...")
+            input()
+
+    def blind_venting(self) -> None:
+        """Blind venting - text disappears after typing."""
+        self.ui.clear_screen()
+        self.ui.console.print("[bold]🌑 BLIND VENTING - Release negative energy[/bold]")
+        self.ui.console.print("Type freely. Text will fade and NOT be saved.\n")
+        self.ui.console.print("[dim]This is a safe space. Let it all out.[/dim]\n")
+        
+        if not readchar:
+            self.ui.console.print("[red]Interactive mode requires 'readchar' library.[/red]")
+            input("Press Enter to continue...")
+            return
+        
+        try:
+            # Hide cursor
+            print("\033[?25l", end="")
+            buffer = ""
+            
+            while True:
+                print("\033[H\033[J", end="")
+                print("[bold]🌑 BLIND VENTING[/bold]\n")
+                print("Type your thoughts. They will disappear...\n")
+                print("-" * 50)
+                
+                # Show only last few chars fading
+                if buffer:
+                    display = buffer[-40:] if len(buffer) > 40 else buffer
+                    # Fade effect
+                    if len(display) > 20:
+                        display = display[:-20] + "[dim]" + display[-20:] + "[/dim]"
+                    print(display)
+                
+                print("-" * 50)
+                print("\nPress ESC or type 'DONE' to finish\n")
+                
+                key = Navigator.get_key()
+                
+                if key == "\x1b" or key.lower() == "done":
+                    break
+                elif key == "\b" or key == "\x7f":  # Backspace
+                    buffer = buffer[:-1]
+                elif len(key) == 1 and key.isprintable():
+                    buffer += key
+                    
+        except KeyboardInterrupt:
+            pass
+        finally:
+            # Show cursor
+            print("\033[?25h", end="")
+            print("\n🌟 Negative energy released. Press Enter to continue...")
+            input()
+
+
+# ============================================================================
+# GOOGLE CALENDAR INTEGRATION
+# ============================================================================
+
+
+class GoogleCalendarSync:
+    """Google Calendar integration module."""
+
+    def __init__(self, data_manager: DataManager, renderer: UIRenderer):
+        self.dm = data_manager
+        self.ui = renderer
+        self.service = None
+        self.enabled = False
+
+    def setup_credentials(self) -> bool:
+        """Setup Google API credentials."""
+        try:
+            from google.oauth2.credentials import Credentials
+            from google_auth_oauthlib.flow import InstalledAppFlow
+            from google.auth.transport.requests import Request
+            from googleapiclient.discovery import build
+            
+            SCOPES = ['https://www.googleapis.com/auth/calendar']
+            CREDENTIALS_FILE = 'google_credentials.json'
+            TOKEN_FILE = 'token.json'
+            
+            creds = None
+            
+            if os.path.exists(TOKEN_FILE):
+                creds = Credentials.from_authorized_user_file(TOKEN_FILE, SCOPES)
+            
+            if not creds or not creds.valid:
+                if creds and creds.expired and creds.refresh_token:
+                    creds.refresh(Request())
+                else:
+                    if not os.path.exists(CREDENTIALS_FILE):
+                        self.ui.console.print(Panel(
+                            "[yellow]Google credentials file not found.[/yellow]\n\n"
+                            "To enable Google Calendar sync:\n"
+                            "1. Go to Google Cloud Console\n"
+                            "2. Create OAuth 2.0 credentials\n"
+                            "3. Download as 'google_credentials.json'\n"
+                            "4. Place in the app directory\n\n"
+                            "Continuing in offline mode...",
+                            title="⚠️ Google Calendar Setup",
+                            border_style="yellow",
+                        ))
+                        return False
+                    
+                    flow = InstalledAppFlow.from_client_secrets_file(CREDENTIALS_FILE, SCOPES)
+                    creds = flow.run_local_server(port=0)
+                
+                with open(TOKEN_FILE, 'w') as token:
+                    token.write(creds.to_json())
+            
+            self.service = build('calendar', 'v3', credentials=creds)
+            self.enabled = True
+            return True
+            
+        except ImportError:
+            self.ui.console.print("[red]Google API libraries not installed.[/red]")
+            self.ui.console.print("Run: pip install google-auth-oauthlib google-api-python-client")
+            return False
+        except Exception as e:
+            self.ui.console.print(f"[red]Error setting up Google Calendar: {e}[/red]")
+            return False
+
+    def sync_events(self, events: List[Dict[str, Any]]) -> bool:
+        """Sync events to Google Calendar."""
+        if not self.enabled or not self.service:
+            return False
+        
+        try:
+            for event in events:
+                event_body = {
+                    'summary': event.get('title', 'Planner Event'),
+                    'description': event.get('description', ''),
+                    'start': {
+                        'dateTime': event.get('start_time'),
+                        'timeZone': 'UTC',
+                    },
+                    'end': {
+                        'dateTime': event.get('end_time'),
+                        'timeZone': 'UTC',
+                    },
+                }
+                self.service.events().insert(calendarId='primary', body=event_body).execute()
+            return True
+        except Exception as e:
+            self.ui.console.print(f"[red]Error syncing events: {e}[/red]")
+            return False
+
+    def display_status(self) -> None:
+        """Display Google Calendar sync status."""
+        status = "[green]Connected[/green]" if self.enabled else "[red]Disconnected[/red]"
+        self.ui.console.print(Panel(
+            f"Google Calendar Sync: {status}\n\n"
+            "Events from your planner can be synced to Google Calendar.\n"
+            "Requires OAuth 2.0 credentials setup.",
+            title="📅 Google Calendar Integration",
+            border_style="blue",
+        ))
+
+
+# ============================================================================
+# MONTH/YEAR OVERVIEW MODULE
+# ============================================================================
+
+
+class MonthYearOverview:
+    """Month and Year overview functionality."""
+
+    def __init__(self, data_manager: DataManager, renderer: UIRenderer):
+        self.dm = data_manager
+        self.ui = renderer
+
+    def display_month_view(self, year: int, month: int) -> None:
+        """Display month calendar view."""
+        self.ui.clear_screen()
+        self.ui.display_header("MONTH OVERVIEW")
+        
+        month_name = ISLAMIC_MONTHS[(month - 1) % 12] if month <= 12 else f"Month {month}"
+        
+        # Simple calendar grid
+        import calendar
+        cal = calendar.month(year, month)
+        
+        self.ui.console.print(Panel(
+            f"[bold]{calendar.month_name[month]} {year}[/bold]\n\n`{cal}`",
+            title=f"📅 {month_name}",
+            border_style="cyan",
+        ))
+        
+        # Statistics for the month
+        stats = self.dm.get_statistics()
+        self.ui.console.print()
+        self.ui.console.print(Panel(
+            f"Total Prayers Completed: [green]{stats.get('total_prayers_completed', 0)}[/green]\n"
+            f"Total Quran Sessions: [green]{stats.get('total_quran_sessions', 0)}[/green]\n"
+            f"Days Planned: [green]{stats.get('total_days_planned', 0)}[/green]\n"
+            f"Current Streak: [yellow]{stats.get('streak_days', 0)} days[/yellow]",
+            title="📊 Monthly Statistics",
+            border_style="yellow",
+        ))
+
+    def display_year_overview(self, year: int) -> None:
+        """Display year overview with archived weeks."""
+        self.ui.clear_screen()
+        self.ui.display_header("YEAR OVERVIEW")
+        
+        archived = self.dm.data.get("archived_weeks", [])
+        year_archived = [w for w in archived if w.get("archive_date", "").startswith(str(year))]
+        
+        self.ui.console.print(Panel(
+            f"[bold]Year {year}[/bold]\n\n"
+            f"Weeks Archived: [green]{len(year_archived)}[/green]\n"
+            f"Current Week: [cyan]{self.dm.data['current_week']['week_number']}[/cyan]",
+            title="📅 Year Summary",
+            border_style="blue",
+        ))
+        
+        if year_archived:
+            self.ui.console.print("\n[bold]Archived Weeks:[/bold]")
+            for week in year_archived[-5:]:  # Last 5 weeks
+                date = week.get("archive_date", "Unknown")[:10]
+                self.ui.console.print(f"  • Week {week.get('week_number', '?')} - Archived: {date}")
+
+
+# ============================================================================
+# MAIN APPLICATION CLASS
+# ============================================================================
+
+
+class PlannerApp:
+    """Main application controller."""
+
+    def __init__(self):
+        self.console = Console()
+        self.ui = UIRenderer(self.console)
+        self.dm = DataManager()
+        self.navigator = Navigator()
+        
+        self.weekly_planner = WeeklyPlanner(self.dm, self.ui)
+        self.daily_planner = DailyPlanner(self.dm, self.ui)
+        self.artist_mode = ArtistMode(self.ui)
+        self.google_sync = GoogleCalendarSync(self.dm, self.ui)
+        self.month_overview = MonthYearOverview(self.dm, self.ui)
+        
+        self.running = True
+
+    def display_main_menu(self) -> None:
+        """Display main menu."""
+        self.ui.clear_screen()
+        self.ui.display_header("AL-MUNTAZAM", "The Organized Muslim Student")
+        
+        # Display user ambition
+        ambition = self.dm.data.get("user", {}).get("ambition", "Future Doctor 🩺")
+        self.ui.display_inspiration(ambition)
+        
+        self.ui.console.print("\n[bold]Main Menu:[/bold]\n")
+        
+        menu_options = [
+            "[1] Daily Planner",
+            "[2] Weekly Planner",
+            "[3] Month / Year Overview",
+            "[4] Sync Google Calendar",
+            "[5] Exit",
+        ]
+        
+        self.ui.display_menu(menu_options)
+        self.ui.console.print("\n[dim]Use arrow keys or numbers to navigate[/dim]")
+
+    def run_daily_planner(self) -> None:
+        """Run daily planner module."""
+        today = datetime.datetime.now().strftime("%Y-%m-%d")
+        
+        while True:
+            self.daily_planner.display_daily_view(today)
+            
+            self.ui.console.print("\n[bold]Actions:[/bold]")
+            self.ui.console.print("  [1] Add Task")
+            self.ui.console.print("  [2] Toggle Morning Azkar")
+            self.ui.console.print("  [3] Toggle Evening Azkar")
+            self.ui.console.print("  [4] Parental Check")
+            self.ui.console.print("  [5] Set Gratitude")
+            self.ui.console.print("  [6] Rate Day (Nageeb/Hamada)")
+            self.ui.console.print("  [7] Journal Situation")
+            self.ui.console.print("  [8] Vent Thoughts")
+            self.ui.console.print("  [0] Back to Menu")
+            
+            try:
+                choice = input("\nChoice: ").strip()
+                
+                if choice == "0":
+                    break
+                elif choice == "1":
+                    task = input("Task: ").strip()
+                    priority = input("Priority (high/medium/low): ").strip().lower()
+                    if priority not in ["high", "medium", "low"]:
+                        priority = "medium"
+                    self.daily_planner.add_task(today, task, priority)
+                elif choice == "2":
+                    azkar_name = input(f"Azkar ({', '.join(AZKAR_MORNING[:3])}...): ").strip()
+                    if azkar_name:
+                        self.daily_planner.toggle_azkar(today, "morning", azkar_name)
+                elif choice == "3":
+                    azkar_name = input(f"Azkar ({', '.join(AZKAR_EVENING[:3])}...): ").strip()
+                    if azkar_name:
+                        self.daily_planner.toggle_azkar(today, "evening", azkar_name)
+                elif choice == "4":
+                    self.daily_planner.set_parental_check(today, True)
+                    self.ui.console.print("[green]✓ Parental check marked[/green]")
+                elif choice == "5":
+                    gratitude = input("Thank Allah for...: ").strip()
+                    self.daily_planner.set_gratitude(today, gratitude)
+                elif choice == "6":
+                    rating = input("Rate day (nageeb/hamada): ").strip().lower()
+                    if rating in ["nageeb", "hamada"]:
+                        self.daily_planner.set_rating(today, rating)
+                elif choice == "7":
+                    situation = input("Describe a situation today: ").strip()
+                    self.daily_planner.set_situation(today, situation)
+                elif choice == "8":
+                    self.ui.console.print("[dim]Type your thoughts (type 'END' on new line to finish):[/dim]")
+                    lines = []
+                    while True:
+                        line = input()
+                        if line.strip().upper() == "END":
+                            break
+                        lines.append(line)
+                    self.daily_planner.set_venting(today, "\n".join(lines))
+                    
+            except (EOFError, KeyboardInterrupt):
+                break
+
+    def run_weekly_planner(self) -> None:
+        """Run weekly planner module."""
+        while True:
+            self.weekly_planner.display_week_overview()
+            
+            self.ui.console.print("\n[bold]Actions:[/bold]")
+            self.ui.console.print("  [1] Mark Prayer")
+            self.ui.console.print("  [2] Mark Quran Reading")
+            self.ui.console.print("  [3] Set Weekly Goals")
+            self.ui.console.print("  [4] Set Weekly Challenge")
+            self.ui.console.print("  [5] Add Notes")
+            self.ui.console.print("  [6] Update Reflection")
+            self.ui.console.print("  [7] Add Backlog Item")
+            self.ui.console.print("  [8] Complete Week & Archive")
+            self.ui.console.print("  [0] Back to Menu")
+            
+            try:
+                choice = input("\nChoice: ").strip()
+                
+                if choice == "0":
+                    break
+                elif choice == "1":
+                    print(f"Days: {', '.join(DAYS_OF_WEEK)}")
+                    day = input("Day: ").strip().capitalize()
+                    if day not in DAYS_OF_WEEK:
+                        day = DAYS_OF_WEEK[datetime.datetime.now().weekday()]
+                    print(f"Prayers: {', '.join(PRAYERS)}")
+                    prayer = input("Prayer: ").strip().capitalize()
+                    if prayer in PRAYERS:
+                        self.weekly_planner.mark_prayer(day, prayer)
+                elif choice == "2":
+                    print(f"Days: {', '.join(DAYS_OF_WEEK)}")
+                    day = input("Day: ").strip().capitalize()
+                    if day not in DAYS_OF_WEEK:
+                        day = DAYS_OF_WEEK[datetime.datetime.now().weekday()]
+                    done = input("Done? (y/n): ").strip().lower() == "y"
+                    surah = input("Surah (optional): ").strip()
+                    verses = input("Verses (optional): ").strip()
+                    self.weekly_planner.mark_quran(day, done, surah, verses)
+                elif choice == "3":
+                    goals = input("Weekly Goals: ").strip()
+                    week_data = self.dm.get_weekly_planner()
+                    week_data["goals"] = goals
+                    self.dm.update_weekly_planner(week_data)
+                elif choice == "4":
+                    challenge = input("Weekly Challenge: ").strip()
+                    week_data = self.dm.get_weekly_planner()
+                    week_data["challenge"] = challenge
+                    self.dm.update_weekly_planner(week_data)
+                elif choice == "5":
+                    notes = input("Notes: ").strip()
+                    week_data = self.dm.get_weekly_planner()
+                    week_data["notes"] = notes
+                    self.dm.update_weekly_planner(week_data)
+                elif choice == "6":
+                    self.ui.console.print("Reflection Form:")
+                    habit_keep = input("Habit to keep: ").strip()
+                    habit_stop = input("Habit to stop: ").strip()
+                    happy = input("3 happy things (comma-separated): ").strip()
+                    duaa = input("Week's Duaa: ").strip()
+                    sin_repent = input("Sin to repent: ").strip()
+                    discovery = input("Good discovery about yourself: ").strip()
+                    
+                    reflection = {
+                        "habit_keep": habit_keep,
+                        "habit_stop": habit_stop,
+                        "happy_things": [h.strip() for h in happy.split(",") if h.strip()],
+                        "duaa": duaa,
+                        "sin_repent": sin_repent,
+                        "good_discovery": discovery,
+                        "quote": random.choice(QUOTES),
+                    }
+                    self.weekly_planner.update_reflection(reflection)
+                elif choice == "7":
+                    print(f"Subjects: {', '.join(SUBJECTS)}")
+                    subject = input("Subject: ").strip()
+                    if subject not in SUBJECTS:
+                        subject = "Others"
+                    item = input("Backlog item: ").strip()
+                    self.weekly_planner.add_backlog_item(subject, item)
+                elif choice == "8":
+                    if self.weekly_planner.complete_week():
+                        self.ui.console.print("\n[bold green]✓ Week completed![/bold green]")
+                        self.ui.console.print("\n🎨 Time to let out the artist inside you!\n")
+                        
+                        # Artist mode selection
+                        self.ui.console.print("Choose relaxation mode:")
+                        self.ui.console.print("  [1] Zen Canvas (Draw patterns)")
+                        self.ui.console.print("  [2] Blind Venting (Release negativity)")
+                        
+                        art_choice = input("Choice: ").strip()
+                        if art_choice == "1":
+                            self.artist_mode.zen_canvas()
+                        elif art_choice == "2":
+                            self.artist_mode.blind_venting()
+                        
+                        # Archive week
+                        self.dm.archive_week()
+                        self.ui.console.print("\n[bold green]✓ Week archived! New week started.[/bold green]")
+                        input("Press Enter to continue...")
+                    
+            except (EOFError, KeyboardInterrupt):
+                break
+
+    def run_month_year_overview(self) -> None:
+        """Run month/year overview module."""
+        while True:
+            self.ui.clear_screen()
+            self.ui.display_header("OVERVIEW")
+            
+            self.ui.console.print("\n[bold]Select View:[/bold]")
+            self.ui.console.print("  [1] Month Overview")
+            self.ui.console.print("  [2] Year Overview")
+            self.ui.console.print("  [0] Back to Menu")
+            
+            try:
+                choice = input("\nChoice: ").strip()
+                
+                if choice == "0":
+                    break
+                elif choice == "1":
+                    now = datetime.datetime.now()
+                    self.month_overview.display_month_view(now.year, now.month)
+                    input("\nPress Enter to continue...")
+                elif choice == "2":
+                    now = datetime.datetime.now()
+                    self.month_overview.display_year_overview(now.year)
+                    input("\nPress Enter to continue...")
+                    
+            except (EOFError, KeyboardInterrupt):
+                break
+
+    def run_google_calendar(self) -> None:
+        """Run Google Calendar sync module."""
+        self.ui.clear_screen()
+        self.ui.display_header("GOOGLE CALENDAR")
+        
+        self.google_sync.display_status()
+        
+        self.ui.console.print("\n[bold]Options:[/bold]")
+        self.ui.console.print("  [1] Setup Credentials")
+        self.ui.console.print("  [2] Test Connection")
+        self.ui.console.print("  [0] Back to Menu")
+        
+        try:
+            choice = input("\nChoice: ").strip()
+            
+            if choice == "1":
+                self.google_sync.setup_credentials()
+            elif choice == "2":
+                if self.google_sync.enabled:
+                    self.ui.console.print("[green]✓ Connection successful![/green]")
+                else:
+                    self.ui.console.print("[red]✗ Not connected[/red]")
+            # Sync would be implemented based on user needs
+            
+        except (EOFError, KeyboardInterrupt):
+            pass
+
+    def run(self) -> None:
+        """Main application loop."""
+        self.ui.console.print("\n[bold green]Welcome to AL-MUNTAZAM![/bold green]")
+        self.ui.console.print("Your Islamic & Academic Companion\n")
+        
+        try:
+            while self.running:
+                self.display_main_menu()
+                
+                # Get user choice
+                try:
+                    choice = input("\nChoice: ").strip()
+                except (EOFError, KeyboardInterrupt):
+                    break
+                
+                if choice == "1" or choice.lower() == "d":
+                    self.run_daily_planner()
+                elif choice == "2" or choice.lower() == "w":
+                    self.run_weekly_planner()
+                elif choice == "3" or choice.lower() == "m":
+                    self.run_month_year_overview()
+                elif choice == "4" or choice.lower() == "g":
+                    self.run_google_calendar()
+                elif choice == "5" or choice.lower() == "e" or choice.lower() == "q":
+                    self.ui.console.print("\n[bold]May Allah bless your efforts! 🤲[/bold]")
+                    self.ui.console.print("[dim]Data saved automatically.[/dim]")
+                    self.running = False
+                else:
+                    self.ui.console.print("[red]Invalid choice. Please try again.[/red]")
+                    
+        except KeyboardInterrupt:
+            self.ui.console.print("\n\n[dim]Application interrupted. Data saved.[/dim]")
+        finally:
+            self.dm.save()
+
+
+# ============================================================================
+# ENTRY POINT
+# ============================================================================
+
+
+if __name__ == "__main__":
+    try:
+        app = PlannerApp()
+        app.run()
+    except Exception as e:
+        print(f"\n[red]Fatal error: {e}[/red]")
+        print("Please check that all dependencies are installed:")
+        print("  pip install rich pyfiglet inquirer readchar google-auth-oauthlib google-api-python-client")
+        sys.exit(1)

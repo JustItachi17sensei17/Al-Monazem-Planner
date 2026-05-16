@@ -1,0 +1,339 @@
+{
+  "user": {
+    "name": "Muslim Student",
+    "ambition": "Future Doctor 🩺",
+    "created_at": "2026-05-16T11:35:42.977203"
+  },
+  "current_week": {
+    "week_number": 2,
+    "year_week": 20,
+    "month_week": 1,
+    "start_date": "2026-05-16",
+    "status": "active"
+  },
+  "weekly_planner": {
+    "goals": "",
+    "challenge": "",
+    "notes": "",
+    "days": {
+      "Saturday": {
+        "prayers": {
+          "Fajr": false,
+          "Dhuhr": false,
+          "Asr": false,
+          "Maghrib": false,
+          "Isha": false
+        },
+        "quran_reading": {
+          "done": false,
+          "surah": "",
+          "verses": ""
+        },
+        "completed": false
+      },
+      "Sunday": {
+        "prayers": {
+          "Fajr": false,
+          "Dhuhr": false,
+          "Asr": false,
+          "Maghrib": false,
+          "Isha": false
+        },
+        "quran_reading": {
+          "done": false,
+          "surah": "",
+          "verses": ""
+        },
+        "completed": false
+      },
+      "Monday": {
+        "prayers": {
+          "Fajr": false,
+          "Dhuhr": false,
+          "Asr": false,
+          "Maghrib": false,
+          "Isha": false
+        },
+        "quran_reading": {
+          "done": false,
+          "surah": "",
+          "verses": ""
+        },
+        "completed": false
+      },
+      "Tuesday": {
+        "prayers": {
+          "Fajr": false,
+          "Dhuhr": false,
+          "Asr": false,
+          "Maghrib": false,
+          "Isha": false
+        },
+        "quran_reading": {
+          "done": false,
+          "surah": "",
+          "verses": ""
+        },
+        "completed": false
+      },
+      "Wednesday": {
+        "prayers": {
+          "Fajr": false,
+          "Dhuhr": false,
+          "Asr": false,
+          "Maghrib": false,
+          "Isha": false
+        },
+        "quran_reading": {
+          "done": false,
+          "surah": "",
+          "verses": ""
+        },
+        "completed": false
+      },
+      "Thursday": {
+        "prayers": {
+          "Fajr": false,
+          "Dhuhr": false,
+          "Asr": false,
+          "Maghrib": false,
+          "Isha": false
+        },
+        "quran_reading": {
+          "done": false,
+          "surah": "",
+          "verses": ""
+        },
+        "completed": false
+      },
+      "Friday": {
+        "prayers": {
+          "Fajr": false,
+          "Dhuhr": false,
+          "Asr": false,
+          "Maghrib": false,
+          "Isha": false
+        },
+        "quran_reading": {
+          "done": false,
+          "surah": "",
+          "verses": ""
+        },
+        "completed": false
+      }
+    },
+    "reflection": {
+      "habit_keep": "",
+      "habit_stop": "",
+      "happy_things": [],
+      "duaa": "",
+      "sin_repent": "",
+      "good_discovery": "",
+      "quote": "🌟 'Allah does not burden a soul beyond what it can bear.' (Quran 2:286)"
+    },
+    "backlog": {
+      "Physics": [],
+      "Chemistry": [],
+      "Biology": [],
+      "Geology": [],
+      "Others": []
+    },
+    "completed": false,
+    "completion_date": null
+  },
+  "daily_planner": {
+    "2026-05-16": {
+      "date": "2026-05-16",
+      "tasks": {
+        "high": [
+          {
+            "task": "Study Physics",
+            "added": "2026-05-16T11:36:05.763439",
+            "completed": false
+          }
+        ],
+        "medium": [
+          {
+            "task": "Read Quran",
+            "added": "2026-05-16T11:36:05.764054",
+            "completed": false
+          }
+        ],
+        "low": []
+      },
+      "azkar": {
+        "morning": {
+          "Ayat al-Kursi": true,
+          "Surah Al-Falaq": false,
+          "Surah An-Nas": false,
+          "Surah Al-Ikhlas (3x)": false,
+          "Morning Duaas": false
+        },
+        "evening": {
+          "Ayat al-Kursi": false,
+          "Surah Al-Falaq": false,
+          "Surah An-Nas": false,
+          "Surah Al-Ikhlas (3x)": false,
+          "Evening Duaas": false
+        }
+      },
+      "parental_check": true,
+      "gratitude": "Good health and family",
+      "rating": "nageeb",
+      "situation": "",
+      "venting": "",
+      "completed": false
+    }
+  },
+  "archived_weeks": [
+    {
+      "goals": "",
+      "challenge": "",
+      "notes": "",
+      "days": {
+        "Saturday": {
+          "prayers": {
+            "Fajr": false,
+            "Dhuhr": false,
+            "Asr": false,
+            "Maghrib": false,
+            "Isha": false
+          },
+          "quran_reading": {
+            "done": false,
+            "surah": "",
+            "verses": ""
+          },
+          "completed": false
+        },
+        "Sunday": {
+          "prayers": {
+            "Fajr": false,
+            "Dhuhr": false,
+            "Asr": false,
+            "Maghrib": false,
+            "Isha": false
+          },
+          "quran_reading": {
+            "done": true,
+            "surah": "Al-Fatiha",
+            "verses": "1-7"
+          },
+          "completed": false
+        },
+        "Monday": {
+          "prayers": {
+            "Fajr": false,
+            "Dhuhr": false,
+            "Asr": false,
+            "Maghrib": false,
+            "Isha": false
+          },
+          "quran_reading": {
+            "done": false,
+            "surah": "",
+            "verses": ""
+          },
+          "completed": false
+        },
+        "Tuesday": {
+          "prayers": {
+            "Fajr": false,
+            "Dhuhr": false,
+            "Asr": false,
+            "Maghrib": false,
+            "Isha": false
+          },
+          "quran_reading": {
+            "done": false,
+            "surah": "",
+            "verses": ""
+          },
+          "completed": false
+        },
+        "Wednesday": {
+          "prayers": {
+            "Fajr": false,
+            "Dhuhr": false,
+            "Asr": false,
+            "Maghrib": false,
+            "Isha": false
+          },
+          "quran_reading": {
+            "done": false,
+            "surah": "",
+            "verses": ""
+          },
+          "completed": false
+        },
+        "Thursday": {
+          "prayers": {
+            "Fajr": false,
+            "Dhuhr": false,
+            "Asr": false,
+            "Maghrib": false,
+            "Isha": false
+          },
+          "quran_reading": {
+            "done": false,
+            "surah": "",
+            "verses": ""
+          },
+          "completed": false
+        },
+        "Friday": {
+          "prayers": {
+            "Fajr": false,
+            "Dhuhr": false,
+            "Asr": false,
+            "Maghrib": false,
+            "Isha": false
+          },
+          "quran_reading": {
+            "done": false,
+            "surah": "",
+            "verses": ""
+          },
+          "completed": false
+        }
+      },
+      "reflection": {
+        "habit_keep": "Praying on time",
+        "habit_stop": "",
+        "happy_things": [],
+        "duaa": "Guidance",
+        "sin_repent": "",
+        "good_discovery": "",
+        "quote": "⏰ 'Take advantage of five before five: your youth before old age...'"
+      },
+      "backlog": {
+        "Physics": [
+          {
+            "item": "Chapter 5 problems",
+            "added_date": "2026-05-16T11:35:56.236930",
+            "completed": false
+          }
+        ],
+        "Chemistry": [],
+        "Biology": [],
+        "Geology": [],
+        "Others": []
+      },
+      "completed": false,
+      "completion_date": null,
+      "archive_date": "2026-05-16T11:36:13.645506",
+      "week_number": 1
+    }
+  ],
+  "settings": {
+    "theme": "default",
+    "notifications": true,
+    "google_calendar_sync": false
+  },
+  "statistics": {
+    "total_prayers_completed": 0,
+    "total_quran_sessions": 1,
+    "total_days_planned": 0,
+    "streak_days": 0
+  }
+}
