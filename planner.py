@@ -281,11 +281,21 @@ class DataManager:
 
     def get_daily_planner(self, date_str: str) -> Dict[str, Any]:
         """Get daily planner for specific date."""
+        weekly_day = self.get_weekly_day_for_date(date_str)
+        weekly_prayers = {}
+        if weekly_day:
+            weekly_prayers = self.get_weekly_planner().get("days", {}).get(
+                weekly_day, {}
+            ).get("prayers", {})
         default_day = {
             "date": date_str,
             "tasks": {"high": [], "medium": [], "low": []},
             "azkar": {"morning": {a: False for a in AZKAR_MORNING}, 
                      "evening": {a: False for a in AZKAR_EVENING}},
+            "prayers": {
+                prayer: weekly_prayers.get(prayer, False)
+                for prayer in PRAYERS
+            },
             "parental_check": False,
             "gratitude": "",
             "rating": None,  # "nageeb" or "hamada"
@@ -315,6 +325,11 @@ class DataManager:
             day_data["azkar"].setdefault(time, {})
             for name in names:
                 day_data["azkar"][time].setdefault(name, False)
+        day_data.setdefault("prayers", {})
+        for prayer in PRAYERS:
+            day_data["prayers"].setdefault(
+                prayer, weekly_prayers.get(prayer, False)
+            )
         day_data.setdefault("parental_check", False)
         day_data.setdefault("gratitude", "")
         day_data.setdefault("rating", None)
@@ -322,6 +337,19 @@ class DataManager:
         day_data.setdefault("venting", "")
         day_data.setdefault("completed", False)
         return day_data
+
+    def get_weekly_day_for_date(self, date_str: str) -> Optional[str]:
+        """Return the weekday when a date belongs to the active planner week."""
+        try:
+            date = datetime.date.fromisoformat(date_str)
+            week_start = datetime.date.fromisoformat(
+                self.data["current_week"]["start_date"]
+            )
+        except (KeyError, TypeError, ValueError):
+            return None
+        if 0 <= (date - week_start).days < 7:
+            return date.strftime("%A")
+        return None
 
     def update_daily_planner(self, date_str: str, day_data: Dict[str, Any]) -> None:
         """Update daily planner data."""
@@ -458,8 +486,11 @@ class UIRenderer:
     def display_inspiration(self, ambition: str) -> None:
         """Display user ambition and inspiration."""
         quote = random.choice(INSPIRATIONAL_QUOTES)
+        content = Text(ambition, style="bold magenta")
+        content.append("\n\n")
+        content.append(quote, style="italic")
         self.console.print(Panel(
-            f"[bold magenta]{ambition}[/bold magenta]\n\n[italic]{quote}[/italic]",
+            content,
             title="💫 Your Journey",
             border_style="magenta",
             box=box.ROUNDED,
@@ -622,19 +653,35 @@ class WeeklyPlanner:
 
         # Goals section
         if week_data.get("goals"):
-            self.ui.console.print(Panel(week_data["goals"], title="🎯 Weekly Goals", border_style="yellow"))
+            self.ui.console.print(Panel(Text(str(week_data["goals"])), title="🎯 Weekly Goals", border_style="yellow"))
         if week_data.get("challenge"):
-            self.ui.console.print(Panel(week_data["challenge"], title="⚡ Weekly Challenge", border_style="red"))
+            self.ui.console.print(Panel(Text(str(week_data["challenge"])), title="⚡ Weekly Challenge", border_style="red"))
         if week_data.get("notes"):
-            self.ui.console.print(Panel(week_data["notes"], title="📝 Notes", border_style="blue"))
+            self.ui.console.print(Panel(Text(str(week_data["notes"])), title="📝 Notes", border_style="blue"))
 
     def mark_prayer(self, day: str, prayer: str) -> None:
         """Toggle prayer completion status."""
         week_data = self.dm.get_weekly_planner()
         if day in week_data["days"]:
             current = week_data["days"][day]["prayers"].get(prayer, False)
-            week_data["days"][day]["prayers"][prayer] = not current
+            completed = not current
+            week_data["days"][day]["prayers"][prayer] = completed
             self.dm.update_weekly_planner(week_data)
+
+            try:
+                week_start = datetime.date.fromisoformat(
+                    self.dm.data["current_week"]["start_date"]
+                )
+                week_day_index = DAYS_OF_WEEK.index(day)
+                start_day_index = DAYS_OF_WEEK.index(week_start.strftime("%A"))
+                day_offset = (week_day_index - start_day_index) % len(DAYS_OF_WEEK)
+                date_str = (week_start + datetime.timedelta(days=day_offset)).isoformat()
+            except (ValueError, KeyError, TypeError):
+                date_str = None
+            if date_str and date_str in self.dm.data.get("daily_planner", {}):
+                daily_data = self.dm.get_daily_planner(date_str)
+                daily_data["prayers"][prayer] = completed
+                self.dm.update_daily_planner(date_str, daily_data)
             
             # Update statistics
             stats = self.dm.get_statistics()
@@ -748,30 +795,62 @@ class DailyPlanner:
         # Task prioritization matrix
         tasks = day_data.get("tasks", {"high": [], "medium": [], "low": []})
         
-        tasks_content = ""
+        tasks_content = Text()
         for priority in ["high", "medium", "low"]:
             emoji = {"high": "🔴", "medium": "🟡", "low": "🟢"}[priority]
-            tasks_content += f"\n[bold]{emoji} {priority.upper()} Priority:[/bold]\n"
+            tasks_content.append(f"\n{emoji} {priority.upper()} Priority:\n", style="bold")
             for index, task in enumerate(tasks.get(priority, []), 1):
                 task_name = task.get("task", str(task)) if isinstance(task, dict) else str(task)
-                status = "[green]✓[/green]" if isinstance(task, dict) and task.get("completed") else "[ ]"
-                tasks_content += f"  {status} {index}. {task_name}\n"
+                completed = isinstance(task, dict) and task.get("completed")
+                tasks_content.append("  ✓ " if completed else "  [ ] ")
+                tasks_content.append(f"{index}. {task_name}\n")
             if not tasks.get(priority):
-                tasks_content += "  (No tasks)\n"
+                tasks_content.append("  (No tasks)\n", style="dim")
         
         self.ui.console.print(Panel(tasks_content, title="📋 Task Matrix", border_style="yellow"))
+        self.ui.console.print()
+
+        prayer_table = Table(title="🕌 Daily Prayers", box=box.ROUNDED)
+        prayer_table.add_column("#", justify="right", style="dim")
+        prayer_table.add_column("Prayer", style="cyan")
+        prayer_table.add_column("Status", justify="center")
+        for index, prayer in enumerate(PRAYERS, 1):
+            completed = day_data.get("prayers", {}).get(prayer, False)
+            prayer_table.add_row(
+                str(index),
+                Text(prayer),
+                Text("[✓]" if completed else "[ ]", style="green" if completed else "dim"),
+            )
+        self.ui.console.print(prayer_table)
         self.ui.console.print()
 
         # Islamic touch - Azkar
         azkar = day_data.get("azkar", {})
         morning_done = sum(1 for v in azkar.get("morning", {}).values() if v)
         evening_done = sum(1 for v in azkar.get("evening", {}).values() if v)
-        
-        azkar_content = (
-            f"🌅 Morning Azkar: {morning_done}/{len(AZKAR_MORNING)}\n"
-            f"🌙 Evening Azkar: {evening_done}/{len(AZKAR_EVENING)}"
+        azkar_table = Table(title="📿 Daily Azkar", box=box.ROUNDED)
+        azkar_table.add_column("#", justify="right", style="dim")
+        azkar_table.add_column("Morning", style="cyan")
+        azkar_table.add_column("Status", justify="center")
+        azkar_table.add_column("Evening", style="cyan")
+        azkar_table.add_column("Status", justify="center")
+        for index in range(max(len(AZKAR_MORNING), len(AZKAR_EVENING))):
+            morning = AZKAR_MORNING[index]
+            evening = AZKAR_EVENING[index]
+            morning_complete = azkar.get("morning", {}).get(morning, False)
+            evening_complete = azkar.get("evening", {}).get(evening, False)
+            azkar_table.add_row(
+                str(index + 1),
+                Text(morning),
+                Text("[✓]" if morning_complete else "[ ]", style="green" if morning_complete else "dim"),
+                Text(evening),
+                Text("[✓]" if evening_complete else "[ ]", style="green" if evening_complete else "dim"),
+            )
+        self.ui.console.print(azkar_table)
+        self.ui.console.print(
+            f"Morning: {morning_done}/{len(AZKAR_MORNING)}   "
+            f"Evening: {evening_done}/{len(AZKAR_EVENING)}"
         )
-        self.ui.console.print(Panel(azkar_content, title="📿 Azkar Tracker", border_style="green"))
         self.ui.console.print()
 
         # Parental satisfaction
@@ -782,10 +861,14 @@ class DailyPlanner:
         # Gratitude
         if day_data.get("gratitude"):
             self.ui.console.print(Panel(
-                day_data["gratitude"],
+                Text(str(day_data["gratitude"])),
                 title="🙏 Gratitude - Thank Allah for...",
                 border_style="green",
             ))
+        if day_data.get("situation"):
+            self.ui.console.print(Panel(Text(str(day_data["situation"])), title="Situation", border_style="blue"))
+        if day_data.get("venting"):
+            self.ui.console.print(Panel(Text(str(day_data["venting"])), title="Journal", border_style="magenta"))
         
         # Daily rating
         rating = day_data.get("rating")
@@ -845,11 +928,74 @@ class DailyPlanner:
 
     def toggle_azkar(self, date_str: str, time: str, azkar_name: str) -> None:
         """Toggle azkar completion."""
+        names = AZKAR_MORNING if time == "morning" else AZKAR_EVENING if time == "evening" else []
+        if azkar_name not in names:
+            return
+        self.toggle_azkar_items(date_str, time, [names.index(azkar_name) + 1])
+
+    def toggle_azkar_items(
+        self, date_str: str, time: str, indexes: Optional[List[int]]
+    ) -> bool:
+        """Toggle selected Azkar entries, or all entries when indexes is None."""
+        names = AZKAR_MORNING if time == "morning" else AZKAR_EVENING if time == "evening" else []
+        if not names or (
+            indexes is not None
+            and any(index < 1 or index > len(names) for index in indexes)
+        ):
+            return False
         day_data = self.dm.get_daily_planner(date_str)
-        if time in day_data["azkar"]:
-            current = day_data["azkar"][time].get(azkar_name, False)
-            day_data["azkar"][time][azkar_name] = not current
-            self.dm.update_daily_planner(date_str, day_data)
+        azkar = day_data["azkar"][time]
+        if indexes is None:
+            checked = all(azkar.get(name, False) for name in names)
+            for name in names:
+                azkar[name] = not checked
+        else:
+            for index in set(indexes):
+                name = names[index - 1]
+                azkar[name] = not azkar.get(name, False)
+        self.dm.update_daily_planner(date_str, day_data)
+        return True
+
+    def toggle_prayers(self, date_str: str, prayers: Optional[List[str]]) -> bool:
+        """Toggle selected daily prayers and mirror active-week entries."""
+        if prayers is not None and any(prayer not in PRAYERS for prayer in prayers):
+            return False
+        day_data = self.dm.get_daily_planner(date_str)
+        week_day = self.dm.get_weekly_day_for_date(date_str)
+        week_data = self.dm.get_weekly_planner() if week_day else None
+        weekly_prayers = (
+            week_data["days"][week_day]["prayers"] if week_data and week_day else {}
+        )
+
+        selected = PRAYERS if prayers is None else list(dict.fromkeys(prayers))
+        if not selected:
+            return False
+        toggle_all_to = None
+        if prayers is None:
+            toggle_all_to = not all(day_data["prayers"].get(prayer, False) for prayer in PRAYERS)
+
+        stats = self.dm.get_statistics()
+        total = stats.get("total_prayers_completed", 0)
+        for prayer in selected:
+            daily_current = day_data["prayers"].get(
+                prayer, weekly_prayers.get(prayer, False)
+            )
+            completed = toggle_all_to if toggle_all_to is not None else not daily_current
+            if week_data and week_day:
+                weekly_current = weekly_prayers.get(prayer, False)
+                if completed != weekly_current:
+                    total += 1 if completed else -1
+                weekly_prayers[prayer] = completed
+            elif completed != daily_current:
+                total += 1 if completed else -1
+            day_data["prayers"][prayer] = completed
+
+        stats["total_prayers_completed"] = max(0, total)
+        if week_data and week_day:
+            self.dm.update_weekly_planner(week_data)
+        self.dm.update_daily_planner(date_str, day_data)
+        self.dm.update_statistics("total_prayers_completed", stats["total_prayers_completed"])
+        return True
 
     def set_parental_check(self, date_str: str, checked: bool) -> None:
         """Set parental satisfaction check."""
@@ -1239,6 +1385,54 @@ class PlannerApp:
         
         self.running = True
 
+    def _checklist_selection(
+        self, title: str, names: List[str], statuses: Dict[str, bool]
+    ) -> Optional[List[int]]:
+        """Read a numeric checklist selection; None means toggle all, [] cancels."""
+        self.ui.console.print(f"\n[bold]{title}[/bold]")
+        for index, name in enumerate(names, 1):
+            checked = statuses.get(name, False)
+            marker = Text("[✓]" if checked else "[ ]", style="green" if checked else "dim")
+            self.ui.console.print(Text(f"{index}. ") + marker + Text(f" {name}"))
+        self.ui.console.print("Enter numbers separated by commas, A to toggle all, or 0 to cancel.")
+        selection = input("Selection: ").strip().lower()
+        if selection == "a":
+            return None
+        if selection in ("", "0"):
+            return []
+        try:
+            indexes = [int(value.strip()) for value in selection.split(",")]
+        except ValueError:
+            self.ui.console.print("[yellow]Enter numbers separated by commas, A, or 0.[/yellow]")
+            return []
+        if any(index < 1 or index > len(names) for index in indexes):
+            self.ui.console.print("[yellow]One or more checklist numbers are out of range.[/yellow]")
+            return []
+        return list(dict.fromkeys(indexes))
+
+    def _toggle_azkar_checklist(self, date_str: str, period: str) -> None:
+        day_data = self.dm.get_daily_planner(date_str)
+        names = AZKAR_MORNING if period == "morning" else AZKAR_EVENING
+        indexes = self._checklist_selection(
+            f"{period.title()} Azkar",
+            names,
+            day_data["azkar"].get(period, {}),
+        )
+        if indexes is None or indexes:
+            self.daily_planner.toggle_azkar_items(date_str, period, indexes)
+
+    def _toggle_prayer_checklist(self, date_str: str) -> None:
+        day_data = self.dm.get_daily_planner(date_str)
+        indexes = self._checklist_selection(
+            "Daily Prayers", PRAYERS, day_data.get("prayers", {})
+        )
+        if indexes is None:
+            self.daily_planner.toggle_prayers(date_str, None)
+        elif indexes:
+            self.daily_planner.toggle_prayers(
+                date_str, [PRAYERS[index - 1] for index in indexes]
+            )
+
     def display_main_menu(self) -> None:
         """Display main menu."""
         self.ui.clear_screen()
@@ -1280,6 +1474,7 @@ class PlannerApp:
             self.ui.console.print("  [9] Toggle/Complete Task")
             self.ui.console.print("  [10] Remove Task")
             self.ui.console.print("  [11] Complete Day")
+            self.ui.console.print("  [12] Daily Prayers Checklist")
             self.ui.console.print("  [0] Back to Menu")
             
             try:
@@ -1294,13 +1489,9 @@ class PlannerApp:
                         priority = "medium"
                     self.daily_planner.add_task(today, task, priority)
                 elif choice == "2":
-                    azkar_name = input(f"Azkar ({', '.join(AZKAR_MORNING[:3])}...): ").strip()
-                    if azkar_name:
-                        self.daily_planner.toggle_azkar(today, "morning", azkar_name)
+                    self._toggle_azkar_checklist(today, "morning")
                 elif choice == "3":
-                    azkar_name = input(f"Azkar ({', '.join(AZKAR_EVENING[:3])}...): ").strip()
-                    if azkar_name:
-                        self.daily_planner.toggle_azkar(today, "evening", azkar_name)
+                    self._toggle_azkar_checklist(today, "evening")
                 elif choice == "4":
                     self.daily_planner.set_parental_check(today, True)
                     self.ui.console.print("[green]✓ Parental check marked[/green]")
@@ -1338,6 +1529,8 @@ class PlannerApp:
                 elif choice == "11":
                     self.daily_planner.complete_day(today)
                     self.ui.console.print("[green]✓ Day marked complete[/green]")
+                elif choice == "12":
+                    self._toggle_prayer_checklist(today)
                     
             except (EOFError, KeyboardInterrupt):
                 break
@@ -1658,6 +1851,10 @@ class PlannerApp:
 
 if __name__ == "__main__":
     try:
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
+            reconfigure = getattr(stream, "reconfigure", None)
+            if reconfigure:
+                reconfigure(encoding="utf-8")
         app = PlannerApp()
         app.run()
     except Exception as e:
