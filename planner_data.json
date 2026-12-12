@@ -12,13 +12,13 @@
     "status": "active"
   },
   "weekly_planner": {
-    "goals": "",
-    "challenge": "",
-    "notes": "",
+    "goals": "Finish Studying and reviewing everything in our First term, Keep my connection With Allah",
+    "challenge": "Studying and reviewing everything we had studied these months in just less than a week",
+    "notes": "I must try to make good of myself ready for any Theoritical exams",
     "days": {
       "Saturday": {
         "prayers": {
-          "Fajr": false,
+          "Fajr": true,
           "Dhuhr": false,
           "Asr": false,
           "Maghrib": false,
@@ -123,13 +123,17 @@
       }
     },
     "reflection": {
-      "habit_keep": "",
-      "habit_stop": "",
-      "happy_things": [],
-      "duaa": "",
-      "sin_repent": "",
-      "good_discovery": "",
-      "quote": "🌟 'Allah does not burden a soul beyond what it can bear.' (Quran 2:286)"
+      "habit_keep": "Desipline",
+      "habit_stop": "Jerking off",
+      "happy_things": [
+        "I try to make better of my self",
+        "I feel a little bit relaxed but still a bit stresssed",
+        "I feel more Desiplined"
+      ],
+      "duaa": "اللهم اجعل اختباراتي يسلا ليست عسرا و اجعل مذاكرتي مبارك فيها حتى اقوم باجبي ك معلم يصنع الااطبا ء الحقيقيين",
+      "sin_repent": "Jerking off",
+      "good_discovery": "I start to understand myself",
+      "quote": "✨ 'Indeed, Allah loves those who are constantly repentant.' (Quran 2:222)"
     },
     "backlog": {
       "Physics": [],
@@ -182,6 +186,42 @@
       "rating": "nageeb",
       "situation": "",
       "venting": "",
+      "completed": false
+    },
+    "2026-12-12": {
+      "date": "2026-12-12",
+      "tasks": {
+        "high": [
+          {
+            "task": "Study Histology and make the summary",
+            "added": "2026-12-12T15:08:34.909787",
+            "completed": false
+          }
+        ],
+        "medium": [],
+        "low": []
+      },
+      "azkar": {
+        "morning": {
+          "Ayat al-Kursi": true,
+          "Surah Al-Falaq": true,
+          "Surah An-Nas": false,
+          "Surah Al-Ikhlas (3x)": false,
+          "Morning Duaas": false
+        },
+        "evening": {
+          "Ayat al-Kursi": false,
+          "Surah Al-Falaq": false,
+          "Surah An-Nas": false,
+          "Surah Al-Ikhlas (3x)": false,
+          "Evening Duaas": false
+        }
+      },
+      "parental_check": true,
+      "gratitude": "making making my life better",
+      "rating": null,
+      "situation": "My friend made a funny AI video to publish our WHATSAPP channel",
+      "venting": "Today was a ok day, I wake up at 12:30 PM and started my day late, which made me not able to study well, Now 4:15 PM I will start my study and I hope I finish this Histology studying END",
       "completed": false
     }
   },
@@ -331,7 +371,7 @@
     "google_calendar_sync": false
   },
   "statistics": {
-    "total_prayers_completed": 0,
+    "total_prayers_completed": 1,
     "total_quran_sessions": 1,
     "total_days_planned": 0,
     "streak_days": 0

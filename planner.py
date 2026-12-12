@@ -23,20 +23,16 @@ import random
 import datetime
 import copy
 import calendar
+import hashlib
 from pathlib import Path
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Optional
 
 # Third-party imports
 try:
     from rich.console import Console
     from rich.panel import Panel
     from rich.table import Table
-    from rich.progress import Progress, BarColumn, TextColumn
     from rich.text import Text
-    from rich.layout import Layout
-    from rich.live import Live
-    from rich.box import DOUBLE, ROUNDED, HEAVY
-    from rich.style import Style
     from rich import box
 except ImportError as e:
     print(f"Error: Missing required library. Please install: {e}")
@@ -510,38 +506,48 @@ class Navigator:
     @staticmethod
     def select_option(options: List[str], prompt: str = "Select an option:") -> int:
         """Interactive selection with arrow keys."""
+        if not options:
+            return -1
+
         selected = 0
+        console = Console()
         
         if not readchar:
-            # Fallback to numbered input
-            print(prompt)
+            console.print(prompt)
             for i, opt in enumerate(options, 1):
-                print(f"  {i}. {opt}")
+                console.print(f"  {i}. {opt}")
             try:
                 choice = input("Enter number: ").strip()
-                return int(choice) - 1 if choice.isdigit() else 0
+                if choice.isdigit() and 1 <= int(choice) <= len(options):
+                    return int(choice) - 1
+                if isinstance(choice, str) and choice.lower() == "q":
+                    return -1
+                return 0
             except (ValueError, EOFError):
                 return 0
         
         while True:
-            # Clear and redraw
-            print("\033[H\033[J", end="")  # Clear screen
-            print(prompt + "\n")
+            console.clear()
+            console.print(prompt)
             for i, opt in enumerate(options):
+                option_text = Text(str(opt))
                 if i == selected:
-                    print(f"  ▶ [green]{opt}[/green]")
+                    console.print(Text("  ▶ ", style="bold green") + option_text)
                 else:
-                    print(f"    {opt}")
-            print("\nUse ↑↓ to navigate, Enter to select")
+                    console.print(Text("    ") + option_text)
+            console.print("\nUse ↑↓ to navigate, Enter to select, or Q to cancel")
             
             key = Navigator.get_key()
-            
+            if not isinstance(key, str):
+                continue
             if key == "UP" and selected > 0:
                 selected -= 1
             elif key == "DOWN" and selected < len(options) - 1:
                 selected += 1
             elif key == "ENTER":
                 return selected
+            elif key.isdigit() and 1 <= int(key) <= len(options):
+                return int(key) - 1
             elif key.lower() == "q":
                 return -1
 
@@ -921,28 +927,30 @@ class ArtistMode:
             return
         
         try:
-            # Hide cursor
-            print("\033[?25l", end="")
+            self.ui.console.file.write("\033[?25l")
+            self.ui.console.file.flush()
             
             while True:
-                # Clear and draw canvas
-                print("\033[H\033[J", end="")
+                self.ui.console.clear()
                 
                 for row_idx, row in enumerate(canvas):
-                    line = ""
+                    line = Text()
                     for col_idx, cell in enumerate(row):
+                        symbol = cell[0] if isinstance(cell, tuple) else cell
                         if row_idx == cursor_y and col_idx == cursor_x:
-                            line += f"[bold red on white]{cell if cell != ' ' else '█'}[/bold red on white]"
-                        elif cell != " ":
-                            line += f"[{cell[1]}]{cell[0]}[/{cell[1]}]"
+                            line.append(symbol if symbol != " " else "█", style="bold red on white")
+                        elif isinstance(cell, tuple):
+                            line.append(symbol, style=cell[1])
                         else:
-                            line += " "
-                    print(line)
+                            line.append(" ")
+                    self.ui.console.print(line)
                 
-                print(f"\nSymbol: {current_symbol} | Color: {current_color}")
-                print("WASD/Arrows: Move | SPACE: Place | 1-5: Change color | S: Change symbol | Q: Quit")
+                self.ui.console.print(f"\nSymbol: {current_symbol} | Color: {current_color}")
+                self.ui.console.print("WASD/Arrows: Move | SPACE: Place | 1-5: Change color | C: Change symbol | Q: Quit")
                 
                 key = Navigator.get_key()
+                if not isinstance(key, str):
+                    continue
                 
                 if key.lower() == "q":
                     break
@@ -966,10 +974,13 @@ class ArtistMode:
         except KeyboardInterrupt:
             pass
         finally:
-            # Show cursor
-            print("\033[?25h", end="")
-            print("\n🎨 Art saved in your heart! Press Enter to continue...")
-            input()
+            self.ui.console.file.write("\033[?25h")
+            self.ui.console.file.flush()
+            self.ui.console.print("\n🎨 Art saved in your heart! Press Enter to continue...")
+            try:
+                input()
+            except EOFError:
+                pass
 
     def blind_venting(self) -> None:
         """Blind venting - text disappears after typing."""
@@ -984,29 +995,30 @@ class ArtistMode:
             return
         
         try:
-            # Hide cursor
-            print("\033[?25l", end="")
+            self.ui.console.file.write("\033[?25l")
+            self.ui.console.file.flush()
             buffer = ""
             
             while True:
-                print("\033[H\033[J", end="")
-                print("[bold]🌑 BLIND VENTING[/bold]\n")
-                print("Type your thoughts. They will disappear...\n")
-                print("-" * 50)
+                self.ui.console.clear()
+                self.ui.console.print("[bold]🌑 BLIND VENTING[/bold]\n")
+                self.ui.console.print("Type your thoughts. They will disappear...\n")
+                self.ui.console.print("-" * 50)
                 
                 # Show only last few chars fading
                 if buffer:
                     display = buffer[-40:] if len(buffer) > 40 else buffer
-                    # Fade effect
                     if len(display) > 20:
-                        display = display[:-20] + "[dim]" + display[-20:] + "[/dim]"
-                    print(display)
+                        self.ui.console.print(Text(display[:-20]) + Text(display[-20:], style="dim"))
+                    else:
+                        self.ui.console.print(display)
                 
-                print("-" * 50)
-                print("\nPress ESC or type 'DONE' to finish\n")
+                self.ui.console.print("-" * 50)
+                self.ui.console.print("\nPress ESC to finish\n")
                 
                 key = Navigator.get_key()
-                
+                if not isinstance(key, str):
+                    continue
                 if key == "\x1b" or key.lower() == "done":
                     break
                 elif key == "\b" or key == "\x7f":  # Backspace
@@ -1017,10 +1029,13 @@ class ArtistMode:
         except KeyboardInterrupt:
             pass
         finally:
-            # Show cursor
-            print("\033[?25h", end="")
-            print("\n🌟 Negative energy released. Press Enter to continue...")
-            input()
+            self.ui.console.file.write("\033[?25h")
+            self.ui.console.file.flush()
+            self.ui.console.print("\n🌟 Negative energy released. Press Enter to continue...")
+            try:
+                input()
+            except EOFError:
+                pass
 
 
 # ============================================================================
@@ -1036,6 +1051,8 @@ class GoogleCalendarSync:
         self.ui = renderer
         self.service = None
         self.enabled = False
+        self.last_sync_count = 0
+        self.last_sync_existing_count = 0
 
     def setup_credentials(self) -> bool:
         """Setup Google API credentials."""
@@ -1093,28 +1110,37 @@ class GoogleCalendarSync:
 
     def sync_events(self, events: List[Dict[str, Any]]) -> bool:
         """Sync events to Google Calendar."""
+        self.last_sync_count = 0
+        self.last_sync_existing_count = 0
         if not self.enabled or not self.service:
             return False
-        
-        try:
-            for event in events:
+
+        succeeded = True
+        for event in events:
+            try:
+                start = datetime.datetime.fromisoformat(event["start_time"])
+                end = datetime.datetime.fromisoformat(event["end_time"])
+                if (start.utcoffset() is None or end.utcoffset() is None
+                        or end <= start):
+                    raise ValueError("Event start/end must be timezone-aware and end after start")
+
                 event_body = {
-                    'summary': event.get('title', 'Planner Event'),
+                    'summary': event.get('title') or 'Planner Event',
                     'description': event.get('description', ''),
-                    'start': {
-                        'dateTime': event.get('start_time'),
-                        'timeZone': 'UTC',
-                    },
-                    'end': {
-                        'dateTime': event.get('end_time'),
-                        'timeZone': 'UTC',
-                    },
+                    'start': {'dateTime': start.isoformat()},
+                    'end': {'dateTime': end.isoformat()},
                 }
+                if event.get("id"):
+                    event_body["id"] = event["id"]
                 self.service.events().insert(calendarId='primary', body=event_body).execute()
-            return True
-        except Exception as e:
-            self.ui.console.print(f"[red]Error syncing events: {e}[/red]")
-            return False
+                self.last_sync_count += 1
+            except Exception as e:
+                if getattr(getattr(e, "resp", None), "status", None) == 409 and event.get("id"):
+                    self.last_sync_existing_count += 1
+                    continue
+                self.ui.console.print(f"[red]Error syncing event '{event.get('title', 'Planner Event')}': {e}[/red]")
+                succeeded = False
+        return succeeded
 
     def display_status(self) -> None:
         """Display Google Calendar sync status."""
@@ -1148,11 +1174,10 @@ class MonthYearOverview:
         month_name = ISLAMIC_MONTHS[(month - 1) % 12] if month <= 12 else f"Month {month}"
         
         # Simple calendar grid
-        import calendar
         cal = calendar.month(year, month)
         
         self.ui.console.print(Panel(
-            f"[bold]{calendar.month_name[month]} {year}[/bold]\n\n`{cal}`",
+            f"[bold]{calendar.month_name[month]} {year}[/bold]\n\n{cal}",
             title=f"📅 {month_name}",
             border_style="cyan",
         ))
@@ -1234,7 +1259,7 @@ class PlannerApp:
         ]
         
         self.ui.display_menu(menu_options)
-        self.ui.console.print("\n[dim]Use arrow keys or numbers to navigate[/dim]")
+        self.ui.console.print("\n[dim]Use a number or shortcut letter (D/W/M/G/Q)[/dim]")
 
     def run_daily_planner(self) -> None:
         """Run daily planner module."""
@@ -1465,6 +1490,81 @@ class PlannerApp:
             except (EOFError, KeyboardInterrupt):
                 break
 
+    def collect_planner_events(self) -> List[Dict[str, Any]]:
+        """Build timezone-aware calendar events from upcoming incomplete planner items."""
+        today = datetime.date.today()
+        scheduled: Dict[datetime.date, List[Dict[str, str]]] = {}
+        daily_data = self.dm.data.get("daily_planner", {})
+
+        if isinstance(daily_data, dict):
+            for date_key, day_data in sorted(daily_data.items()):
+                try:
+                    event_date = datetime.date.fromisoformat(date_key)
+                except (TypeError, ValueError):
+                    self.ui.console.print(f"[yellow]Skipping planner entries with invalid date: {date_key}[/yellow]")
+                    continue
+                if event_date < today or not isinstance(day_data, dict):
+                    continue
+                tasks = day_data.get("tasks", {})
+                if not isinstance(tasks, dict):
+                    continue
+                for priority in ("high", "medium", "low"):
+                    for index, task in enumerate(tasks.get(priority, []), 1):
+                        if isinstance(task, dict):
+                            if task.get("completed"):
+                                continue
+                            title = str(task.get("task", "")).strip()
+                        else:
+                            title = str(task).strip()
+                        if not title:
+                            continue
+                        scheduled.setdefault(event_date, []).append({
+                            "title": title,
+                            "description": f"Daily planner task ({priority} priority).",
+                            "key": f"daily:{date_key}:{priority}:{index}:{title}",
+                        })
+
+        weekly_data = self.dm.get_weekly_planner()
+        backlog = weekly_data.get("backlog", {})
+        backlog_date = today + datetime.timedelta(days=1)
+        if isinstance(backlog, dict):
+            for subject, items in backlog.items():
+                for index, item in enumerate(items if isinstance(items, list) else [], 1):
+                    if isinstance(item, dict):
+                        if item.get("completed"):
+                            continue
+                        title = str(item.get("item", "")).strip()
+                    else:
+                        title = str(item).strip()
+                    if not title:
+                        continue
+                    scheduled.setdefault(backlog_date, []).append({
+                        "title": title,
+                        "description": f"Weekly backlog item ({subject}).",
+                        "key": f"weekly:{subject}:{index}:{title}",
+                    })
+
+        now = datetime.datetime.now().astimezone()
+        events = []
+        for event_date, items in sorted(scheduled.items()):
+            start = datetime.datetime.combine(event_date, datetime.time(9)).astimezone()
+            if event_date == today and start <= now:
+                minute = ((now.minute // 30) + 1) * 30
+                start = now.replace(hour=now.hour, minute=0, second=0, microsecond=0)
+                start += datetime.timedelta(minutes=minute)
+            for item in items:
+                end = start + datetime.timedelta(minutes=30)
+                item_id = hashlib.sha1(item["key"].encode("utf-8")).hexdigest()
+                events.append({
+                    "id": item_id,
+                    "title": item["title"],
+                    "description": item["description"],
+                    "start_time": start.isoformat(),
+                    "end_time": end.isoformat(),
+                })
+                start = end
+        return events
+
     def run_google_calendar(self) -> None:
         """Run Google Calendar sync module."""
         self.ui.clear_screen()
@@ -1475,6 +1575,7 @@ class PlannerApp:
         self.ui.console.print("\n[bold]Options:[/bold]")
         self.ui.console.print("  [1] Setup Credentials")
         self.ui.console.print("  [2] Test Connection")
+        self.ui.console.print("  [3] Sync Planner Events")
         self.ui.console.print("  [0] Back to Menu")
         
         try:
@@ -1487,7 +1588,29 @@ class PlannerApp:
                     self.ui.console.print("[green]✓ Connection successful![/green]")
                 else:
                     self.ui.console.print("[red]✗ Not connected[/red]")
-            # Sync would be implemented based on user needs
+            elif choice == "3":
+                if not self.google_sync.enabled and not self.google_sync.setup_credentials():
+                    self.ui.console.print("[red]Calendar sync could not be started.[/red]")
+                    return
+
+                events = self.collect_planner_events()
+                success = self.google_sync.sync_events(events)
+                self.dm.data.setdefault("settings", {})["google_calendar_sync"] = success
+                if not self.dm.save():
+                    self.ui.console.print("[red]Sync status could not be saved to planner_data.json.[/red]")
+                if success:
+                    self.ui.console.print(
+                        f"[green]✓ Synced {self.google_sync.last_sync_count} planner event(s).[/green]"
+                    )
+                else:
+                    self.ui.console.print(
+                        f"[red]Synced {self.google_sync.last_sync_count} planner event(s); "
+                        "some events could not be synced.[/red]"
+                    )
+                if self.google_sync.last_sync_existing_count:
+                    self.ui.console.print(
+                        f"[dim]{self.google_sync.last_sync_existing_count} event(s) were already in the calendar.[/dim]"
+                    )
             
         except (EOFError, KeyboardInterrupt):
             pass
@@ -1538,7 +1661,7 @@ if __name__ == "__main__":
         app = PlannerApp()
         app.run()
     except Exception as e:
-        print(f"\n[red]Fatal error: {e}[/red]")
+        Console().print(f"\n[red]Fatal error: {e}[/red]")
         print("Please check that all dependencies are installed:")
         print("  pip install rich pyfiglet inquirer readchar google-auth-oauthlib google-api-python-client")
         sys.exit(1)
