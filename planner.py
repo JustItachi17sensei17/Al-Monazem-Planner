@@ -21,6 +21,8 @@ import os
 import sys
 import random
 import datetime
+import copy
+import calendar
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Tuple
 
@@ -57,7 +59,7 @@ except ImportError:
 # CONFIGURATION & CONSTANTS
 # ============================================================================
 
-DATA_FILE = "planner_data.json"
+DATA_FILE = str(Path(__file__).resolve().with_name("planner_data.json"))
 DAYS_OF_WEEK = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
 ISLAMIC_MONTHS = [
     "Muharram", "Safar", "Rabi' al-Awwal", "Rabi' al-Thani",
@@ -67,6 +69,9 @@ ISLAMIC_MONTHS = [
 
 PRAYERS = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"]
 SUBJECTS = ["Physics", "Chemistry", "Biology", "Geology", "Others"]
+PYTHON_WEEKDAY_TO_PLANNER_DAY = [
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+]
 
 QUOTES = [
     "📖 'And We have certainly created for you a way of life.' (Quran 20:77)",
@@ -130,7 +135,11 @@ class DataManager:
         if self.data_file.exists():
             try:
                 with open(self.data_file, 'r', encoding='utf-8') as f:
-                    return json.load(f)
+                    data = json.load(f)
+                    data = self._normalize_data(data)
+                    self.data = data
+                    self._save_data(data)
+                    return data
             except (json.JSONDecodeError, IOError) as e:
                 print(f"Warning: Could not load data file: {e}. Creating new.")
         
@@ -166,6 +175,54 @@ class DataManager:
         }
         self._save_data(default_data)
         return default_data
+
+    def _normalize_data(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Fill missing fields and migrate older/incomplete data files."""
+        now = datetime.datetime.now()
+        defaults = self._create_default_structure(now)
+
+        def merge(base: Dict[str, Any], saved: Dict[str, Any]) -> Dict[str, Any]:
+            result = copy.deepcopy(base)
+            if not isinstance(saved, dict):
+                return result
+            for key, value in saved.items():
+                if isinstance(result.get(key), dict) and isinstance(value, dict):
+                    result[key] = merge(result[key], value)
+                else:
+                    result[key] = copy.deepcopy(value)
+            return result
+
+        return merge(defaults, data)
+
+    def _create_default_structure(self, now: datetime.datetime) -> Dict[str, Any]:
+        return {
+            "user": {
+                "name": "Muslim Student",
+                "ambition": "Future Doctor 🩺",
+                "created_at": now.isoformat(),
+            },
+            "current_week": {
+                "week_number": 1,
+                "year_week": now.isocalendar()[1],
+                "month_week": 1,
+                "start_date": now.strftime("%Y-%m-%d"),
+                "status": "active",
+            },
+            "weekly_planner": self._create_default_week(),
+            "daily_planner": {},
+            "archived_weeks": [],
+            "settings": {
+                "theme": "default",
+                "notifications": True,
+                "google_calendar_sync": False,
+            },
+            "statistics": {
+                "total_prayers_completed": 0,
+                "total_quran_sessions": 0,
+                "total_days_planned": 0,
+                "streak_days": 0,
+            },
+        }
 
     def _create_default_week(self) -> Dict[str, Any]:
         """Create default weekly planner structure."""
@@ -203,10 +260,13 @@ class DataManager:
             self.data = data
         
         try:
+            self.data_file.parent.mkdir(parents=True, exist_ok=True)
             with open(self.data_file, 'w', encoding='utf-8') as f:
                 json.dump(self.data, f, indent=2, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
             return True
-        except IOError as e:
+        except (IOError, OSError) as e:
             print(f"Error saving data: {e}")
             return False
 
@@ -237,7 +297,35 @@ class DataManager:
             "venting": "",
             "completed": False,
         }
-        return self.data["daily_planner"].get(date_str, default_day)
+        day_data = copy.deepcopy(self.data["daily_planner"].get(date_str, default_day))
+        day_data.setdefault("date", date_str)
+        day_data.setdefault("tasks", {"high": [], "medium": [], "low": []})
+        for priority in ("high", "medium", "low"):
+            day_data["tasks"].setdefault(priority, [])
+            # Migrate string tasks to the structured representation.
+            day_data["tasks"][priority] = [
+                item if isinstance(item, dict) else {
+                    "task": str(item),
+                    "added": datetime.datetime.now().isoformat(),
+                    "completed": False,
+                }
+                for item in day_data["tasks"][priority]
+            ]
+        day_data.setdefault("azkar", {
+            "morning": {a: False for a in AZKAR_MORNING},
+            "evening": {a: False for a in AZKAR_EVENING},
+        })
+        for time, names in (("morning", AZKAR_MORNING), ("evening", AZKAR_EVENING)):
+            day_data["azkar"].setdefault(time, {})
+            for name in names:
+                day_data["azkar"][time].setdefault(name, False)
+        day_data.setdefault("parental_check", False)
+        day_data.setdefault("gratitude", "")
+        day_data.setdefault("rating", None)
+        day_data.setdefault("situation", "")
+        day_data.setdefault("venting", "")
+        day_data.setdefault("completed", False)
+        return day_data
 
     def update_daily_planner(self, date_str: str, day_data: Dict[str, Any]) -> None:
         """Update daily planner data."""
@@ -247,7 +335,7 @@ class DataManager:
     def archive_week(self) -> None:
         """Archive current week and create new one."""
         # Add current week to archived
-        archived = self.data["weekly_planner"].copy()
+        archived = copy.deepcopy(self.data["weekly_planner"])
         archived["archive_date"] = datetime.datetime.now().isoformat()
         archived["week_number"] = self.data["current_week"]["week_number"]
         self.data["archived_weeks"].append(archived)
@@ -554,17 +642,21 @@ class WeeklyPlanner:
         """Update Quran reading status for a day."""
         week_data = self.dm.get_weekly_planner()
         if day in week_data["days"]:
+            was_done = week_data["days"][day]["quran_reading"].get("done", False)
             week_data["days"][day]["quran_reading"] = {
                 "done": done,
                 "surah": surah,
                 "verses": verses,
             }
             self.dm.update_weekly_planner(week_data)
-            
-            if done:
-                stats = self.dm.get_statistics()
-                stats["total_quran_sessions"] = stats.get("total_quran_sessions", 0) + 1
-                self.dm.update_statistics("total_quran_sessions", stats["total_quran_sessions"])
+
+            stats = self.dm.get_statistics()
+            sessions = stats.get("total_quran_sessions", 0)
+            if done and not was_done:
+                sessions += 1
+            elif not done and was_done:
+                sessions = max(0, sessions - 1)
+            self.dm.update_statistics("total_quran_sessions", sessions)
 
     def complete_week(self) -> bool:
         """Mark week as complete and trigger archiving."""
@@ -576,6 +668,9 @@ class WeeklyPlanner:
 
     def add_backlog_item(self, subject: str, item: str) -> None:
         """Add item to high school backlog."""
+        item = item.strip()
+        if not item:
+            return
         week_data = self.dm.get_weekly_planner()
         if subject in week_data["backlog"]:
             week_data["backlog"][subject].append({
@@ -584,6 +679,26 @@ class WeeklyPlanner:
                 "completed": False,
             })
             self.dm.update_weekly_planner(week_data)
+
+    def toggle_backlog_item(self, subject: str, index: int) -> bool:
+        """Toggle one backlog item's completion state."""
+        week_data = self.dm.get_weekly_planner()
+        items = week_data["backlog"].get(subject, [])
+        if index < 1 or index > len(items):
+            return False
+        items[index - 1]["completed"] = not items[index - 1].get("completed", False)
+        self.dm.update_weekly_planner(week_data)
+        return True
+
+    def remove_backlog_item(self, subject: str, index: int) -> bool:
+        """Remove one backlog item."""
+        week_data = self.dm.get_weekly_planner()
+        items = week_data["backlog"].get(subject, [])
+        if index < 1 or index > len(items):
+            return False
+        del items[index - 1]
+        self.dm.update_weekly_planner(week_data)
+        return True
 
     def update_reflection(self, reflection_data: Dict[str, Any]) -> None:
         """Update weekly reflection data."""
@@ -631,8 +746,10 @@ class DailyPlanner:
         for priority in ["high", "medium", "low"]:
             emoji = {"high": "🔴", "medium": "🟡", "low": "🟢"}[priority]
             tasks_content += f"\n[bold]{emoji} {priority.upper()} Priority:[/bold]\n"
-            for task in tasks.get(priority, []):
-                tasks_content += f"  • {task}\n"
+            for index, task in enumerate(tasks.get(priority, []), 1):
+                task_name = task.get("task", str(task)) if isinstance(task, dict) else str(task)
+                status = "[green]✓[/green]" if isinstance(task, dict) and task.get("completed") else "[ ]"
+                tasks_content += f"  {status} {index}. {task_name}\n"
             if not tasks.get(priority):
                 tasks_content += "  (No tasks)\n"
         
@@ -684,6 +801,9 @@ class DailyPlanner:
 
     def add_task(self, date_str: str, task: str, priority: str) -> None:
         """Add task to daily planner."""
+        task = task.strip()
+        if not task:
+            return
         day_data = self.dm.get_daily_planner(date_str)
         if priority in day_data["tasks"]:
             day_data["tasks"][priority].append({
@@ -692,6 +812,30 @@ class DailyPlanner:
                 "completed": False,
             })
             self.dm.update_daily_planner(date_str, day_data)
+
+    def toggle_task(self, date_str: str, priority: str, index: int) -> bool:
+        """Toggle one task between complete and incomplete."""
+        day_data = self.dm.get_daily_planner(date_str)
+        tasks = day_data["tasks"].get(priority, [])
+        if index < 1 or index > len(tasks):
+            return False
+        task = tasks[index - 1]
+        if not isinstance(task, dict):
+            task = {"task": str(task), "added": datetime.datetime.now().isoformat(), "completed": False}
+            tasks[index - 1] = task
+        task["completed"] = not task.get("completed", False)
+        self.dm.update_daily_planner(date_str, day_data)
+        return True
+
+    def remove_task(self, date_str: str, priority: str, index: int) -> bool:
+        """Remove one task."""
+        day_data = self.dm.get_daily_planner(date_str)
+        tasks = day_data["tasks"].get(priority, [])
+        if index < 1 or index > len(tasks):
+            return False
+        del tasks[index - 1]
+        self.dm.update_daily_planner(date_str, day_data)
+        return True
 
     def toggle_azkar(self, date_str: str, time: str, azkar_name: str) -> None:
         """Toggle azkar completion."""
@@ -730,6 +874,18 @@ class DailyPlanner:
         day_data = self.dm.get_daily_planner(date_str)
         day_data["venting"] = venting
         self.dm.update_daily_planner(date_str, day_data)
+
+    def complete_day(self, date_str: str) -> bool:
+        """Mark a day complete and update its planning statistics once."""
+        day_data = self.dm.get_daily_planner(date_str)
+        was_completed = day_data.get("completed", False)
+        day_data["completed"] = True
+        self.dm.update_daily_planner(date_str, day_data)
+        if not was_completed:
+            stats = self.dm.get_statistics()
+            stats["total_days_planned"] = stats.get("total_days_planned", 0) + 1
+            self.dm.update_statistics("total_days_planned", stats["total_days_planned"])
+        return True
 
 
 # ============================================================================
@@ -890,8 +1046,9 @@ class GoogleCalendarSync:
             from googleapiclient.discovery import build
             
             SCOPES = ['https://www.googleapis.com/auth/calendar']
-            CREDENTIALS_FILE = 'google_credentials.json'
-            TOKEN_FILE = 'token.json'
+            app_dir = Path(__file__).resolve().parent
+            CREDENTIALS_FILE = str(app_dir / 'google_credentials.json')
+            TOKEN_FILE = str(app_dir / 'token.json')
             
             creds = None
             
@@ -1095,6 +1252,9 @@ class PlannerApp:
             self.ui.console.print("  [6] Rate Day (Nageeb/Hamada)")
             self.ui.console.print("  [7] Journal Situation")
             self.ui.console.print("  [8] Vent Thoughts")
+            self.ui.console.print("  [9] Toggle/Complete Task")
+            self.ui.console.print("  [10] Remove Task")
+            self.ui.console.print("  [11] Complete Day")
             self.ui.console.print("  [0] Back to Menu")
             
             try:
@@ -1138,6 +1298,21 @@ class PlannerApp:
                             break
                         lines.append(line)
                     self.daily_planner.set_venting(today, "\n".join(lines))
+                elif choice == "9":
+                    priority = input("Priority (high/medium/low): ").strip().lower()
+                    index = input("Task number: ").strip()
+                    if priority in ["high", "medium", "low"] and index.isdigit():
+                        if not self.daily_planner.toggle_task(today, priority, int(index)):
+                            self.ui.console.print("[yellow]Task number not found.[/yellow]")
+                elif choice == "10":
+                    priority = input("Priority (high/medium/low): ").strip().lower()
+                    index = input("Task number: ").strip()
+                    if priority in ["high", "medium", "low"] and index.isdigit():
+                        if not self.daily_planner.remove_task(today, priority, int(index)):
+                            self.ui.console.print("[yellow]Task number not found.[/yellow]")
+                elif choice == "11":
+                    self.daily_planner.complete_day(today)
+                    self.ui.console.print("[green]✓ Day marked complete[/green]")
                     
             except (EOFError, KeyboardInterrupt):
                 break
@@ -1155,6 +1330,8 @@ class PlannerApp:
             self.ui.console.print("  [5] Add Notes")
             self.ui.console.print("  [6] Update Reflection")
             self.ui.console.print("  [7] Add Backlog Item")
+            self.ui.console.print("  [9] Toggle Backlog Item")
+            self.ui.console.print("  [10] Remove Backlog Item")
             self.ui.console.print("  [8] Complete Week & Archive")
             self.ui.console.print("  [0] Back to Menu")
             
@@ -1167,7 +1344,7 @@ class PlannerApp:
                     print(f"Days: {', '.join(DAYS_OF_WEEK)}")
                     day = input("Day: ").strip().capitalize()
                     if day not in DAYS_OF_WEEK:
-                        day = DAYS_OF_WEEK[datetime.datetime.now().weekday()]
+                        day = PYTHON_WEEKDAY_TO_PLANNER_DAY[datetime.datetime.now().weekday()]
                     print(f"Prayers: {', '.join(PRAYERS)}")
                     prayer = input("Prayer: ").strip().capitalize()
                     if prayer in PRAYERS:
@@ -1176,7 +1353,7 @@ class PlannerApp:
                     print(f"Days: {', '.join(DAYS_OF_WEEK)}")
                     day = input("Day: ").strip().capitalize()
                     if day not in DAYS_OF_WEEK:
-                        day = DAYS_OF_WEEK[datetime.datetime.now().weekday()]
+                        day = PYTHON_WEEKDAY_TO_PLANNER_DAY[datetime.datetime.now().weekday()]
                     done = input("Done? (y/n): ").strip().lower() == "y"
                     surah = input("Surah (optional): ").strip()
                     verses = input("Verses (optional): ").strip()
@@ -1222,6 +1399,20 @@ class PlannerApp:
                         subject = "Others"
                     item = input("Backlog item: ").strip()
                     self.weekly_planner.add_backlog_item(subject, item)
+                elif choice == "9":
+                    subject = input(f"Subject ({', '.join(SUBJECTS)}): ").strip()
+                    if subject not in SUBJECTS:
+                        subject = "Others"
+                    index = input("Item number: ").strip()
+                    if index.isdigit() and not self.weekly_planner.toggle_backlog_item(subject, int(index)):
+                        self.ui.console.print("[yellow]Item number not found.[/yellow]")
+                elif choice == "10":
+                    subject = input(f"Subject ({', '.join(SUBJECTS)}): ").strip()
+                    if subject not in SUBJECTS:
+                        subject = "Others"
+                    index = input("Item number: ").strip()
+                    if index.isdigit() and not self.weekly_planner.remove_backlog_item(subject, int(index)):
+                        self.ui.console.print("[yellow]Item number not found.[/yellow]")
                 elif choice == "8":
                     if self.weekly_planner.complete_week():
                         self.ui.console.print("\n[bold green]✓ Week completed![/bold green]")
