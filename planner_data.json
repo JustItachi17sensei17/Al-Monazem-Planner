@@ -222,7 +222,14 @@
       "rating": null,
       "situation": "My friend made a funny AI video to publish our WHATSAPP channel",
       "venting": "Today was a ok day, I wake up at 12:30 PM and started my day late, which made me not able to study well, Now 4:15 PM I will start my study and I hope I finish this Histology studying END",
-      "completed": false
+      "completed": false,
+      "prayers": {
+        "Fajr": true,
+        "Dhuhr": false,
+        "Asr": true,
+        "Maghrib": false,
+        "Isha": false
+      }
     }
   },
   "archived_weeks": [
@@ -371,7 +378,7 @@
     "google_calendar_sync": false
   },
   "statistics": {
-    "total_prayers_completed": 1,
+    "total_prayers_completed": 3,
     "total_quran_sessions": 1,
     "total_days_planned": 0,
     "streak_days": 0
